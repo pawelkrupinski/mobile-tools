@@ -1,0 +1,49 @@
+from __future__ import annotations
+
+import unittest
+
+from fakes import FakeFiles, FakeRunner, context
+from mobile_tools import ios_release
+from mobile_tools.context import NOT_CONFIGURED
+from mobile_tools.system import Finished
+
+TOML = """[ios]
+project = "ios/A.xcodeproj"
+scheme = "A"
+bundle_id = "io.a"
+team_id = "TEAM"
+provisioning_profile = "A Store"
+minimum_sdk = "18.0"
+"""
+KEYS = {"APP_STORE_KEY_ID": "K", "APP_STORE_ISSUER_ID": "I", "API_PRIVATE_KEYS_DIR": "/keys"}
+
+
+def tree() -> FakeFiles:
+    return FakeFiles({"/repo/mobile-version.txt": "1.0.0\n"})
+
+
+class IosReleaseTest(unittest.TestCase):
+    def test_without_identifiers_or_keys_it_is_not_configured_and_runs_nothing(self) -> None:
+        for ran in (context(environment=KEYS), context(TOML)):
+            self.assertEqual(NOT_CONFIGURED, ios_release.run(ran, []))
+
+    def test_uploads_and_tags(self) -> None:
+        runner = FakeRunner({"show-sdk-version": Finished(0, "18.2\n")})
+        self.assertEqual(0, ios_release.run(context(TOML, tree(), runner, KEYS), []))
+        said = " | ".join(runner.said())
+        self.assertIn("-exportArchive", said)
+        self.assertIn("--upload-app", said)
+        self.assertIn("git tag --no-sign -f mobile-ios-1.0.0 HEAD", said)
+
+    def test_no_upload_stops_after_validation(self) -> None:
+        runner = FakeRunner({"show-sdk-version": Finished(0, "18.2\n")})
+        ios_release.run(context(TOML, tree(), runner, KEYS), ["--no-upload"])
+        self.assertFalse(any("upload-app" in said or "git tag" in said for said in runner.said()))
+
+    def test_an_old_sdk_a_dirty_tree_or_red_tests_stop_before_the_archive(self) -> None:
+        for answers in ({"show-sdk-version": Finished(0, "17.0\n")},
+                        {"show-sdk-version": Finished(0, "18.2\n"), "status --porcelain": Finished(0, " M x\n")},
+                        {"show-sdk-version": Finished(0, "18.2\n"), "swift test": Finished(1)}):
+            runner = FakeRunner(answers)
+            self.assertEqual(1, ios_release.run(context(TOML, tree(), runner, KEYS), []))
+            self.assertFalse(any("archive" in said for said in runner.said()))

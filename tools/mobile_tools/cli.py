@@ -1,0 +1,35 @@
+"""mobile-tools <command> [arguments...]: the composition root. Run from anywhere inside the product's checkout; the
+config is the nearest `mobile-tools.toml` at or above the current directory.
+
+  version  tag  signed  ios-release  compile-check  simulators  screenshots  devtest  devtest-shuffled  swift-shuffled"""
+from __future__ import annotations
+
+from typing import Callable, Dict, Sequence
+
+from mobile_tools import (compile_check, devtest, devtest_shuffled, ios_release, screenshots, signing, simulators,
+                          swift_shuffled, tag, version)
+from mobile_tools import system
+from mobile_tools.config import parse
+from mobile_tools.context import Context
+from mobile_tools.system import SystemFiles, SystemRunner, text_of
+
+FILE = "mobile-tools.toml"
+COMMANDS: Dict[str, Callable[[Context, Sequence[str]], int]] = {
+    "version": version.run, "tag": tag.run, "signed": signing.run, "ios-release": ios_release.run,
+    "compile-check": compile_check.run, "simulators": simulators.run, "screenshots": screenshots.run,
+    "devtest": devtest.run, "devtest-shuffled": devtest_shuffled.run, "swift-shuffled": swift_shuffled.run,
+}
+
+
+def _context() -> Context:
+    root = system.checkout_root(system.current_directory(), FILE)
+    files = SystemFiles()
+    config = parse(text_of(files, f"{root}/{FILE}"))
+    return Context(config, files, SystemRunner(), system.environment(), root)
+
+
+def main(argv: Sequence[str]) -> int:
+    if not argv or argv[0] not in COMMANDS:
+        print(__doc__)
+        return 2
+    return COMMANDS[argv[0]](_context(), argv[1:])
