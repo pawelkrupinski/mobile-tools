@@ -1,0 +1,9 @@
+# mobile-tools' registry for the ratchets library (vendor/ratchets, a submodule; every CLI runs with PYTHONPATH=vendor/ratchets/python).
+setting	gate-workflow	ci.yml
+setting	main-branch	main
+setting	main-ref	origin/main
+setting	quality-exceptions	quality/quality-exceptions.tsv
+table	quality/quality-exceptions.tsv	trailers=Complexity:cognitive,cyclomatic,inner-defs,parameters|Length:method-lines,file-lines|Duplication:copies,clone-tokens|Coupling:fanout,distance,cycle;limited=yes
+quality-language	js	areas=tools/js-quality/areas.tsv;baseline=tools/js-quality/baseline.tsv
+table-language	quality/quality-exceptions.tsv	TypeScript
+setting	design-rules	quality/design-rules.tsv

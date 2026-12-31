@@ -1,0 +1,42 @@
+/* The /mobile page's rules, shipped with the page (Page.stylesheet) and scoped to it, so a host's own
+   stylesheet needs only its shell: body, nav and the live indicator. */
+#mobile .sub { color: #7d8590; font-size: 12px; margin-bottom: 18px; }
+#mobile h2 { font-size: 13px; margin: 22px 0 8px; }
+#mobile table { border-collapse: collapse; width: 100%; margin-bottom: 20px; }
+#mobile th { text-align: left; font-weight: 600; color: #7d8590; padding: 6px 10px; font-size: 11px;
+             text-transform: uppercase; letter-spacing: .5px; border-bottom: 1px solid #242832; }
+#mobile td { padding: 8px 10px; border-bottom: 1px solid #1a1d25; vertical-align: top; }
+#mobile td.sv { color: #d4d9e1; }
+#mobile .sha { color: #8ab4f8; font-weight: 600; }
+#mobile .mut { color: #6e7681; }
+#mobile .err { background: #2d1416; border: 1px solid #5b1d22; color: #ff9ea3; padding: 10px 12px;
+               border-radius: 6px; margin-bottom: 14px; }
+#mobile .note { background: #1a1d25; border: 1px solid #242832; color: #9aa4b2; padding: 10px 12px;
+                border-radius: 6px; margin-bottom: 14px; }
+#mobile code { color: #a5b4fc; }
+#mobile button { font: inherit; padding: 4px 10px; border-radius: 5px; cursor: pointer;
+                 border: 1px solid #2f3646; background: #1c2029; color: #d7dae0; }
+#mobile button:hover:not(:disabled) { border-color: #4a5568; }
+#mobile button:disabled { opacity: .45; cursor: default; }
+#mobile .applybtn { background: #1f6feb; color: #fff; border: 0; border-radius: 6px; padding: 5px 12px; }
+#mobile .applybtn:hover:not(:disabled) { background: #2c7cf0; }
+#mobile .applybtn:disabled { background: #2b323c; color: #7a8290; cursor: default; }
+#mobile .applybtn.go { background: #a1401f; }
+#mobile .applybtn.go:hover:not(:disabled) { background: #c04f27; }
+#mobile .hint { color: #6e7681; font-size: 11px; margin-left: 8px; }
+#mobile .actionrow { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+#mobile details.cons { margin-top: 8px; }
+#mobile details.cons summary { cursor: pointer; color: #7d8590; font-size: 11px; }
+#mobile .out { margin: 6px 0 0; padding: 8px 10px; max-height: 340px; overflow: auto;
+               background: #0a0c10; border: 1px solid #1a1d25; border-radius: 5px;
+               white-space: pre-wrap; word-break: break-word; font-size: 11.5px; }
+#mobile .toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+#mobile .release { margin-bottom: 20px; }
+#mobile .release .actionrow + .actionrow, #mobile .release details.cons + .actionrow { margin-top: 8px; }
+#mobile .notesrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px; margin-top: 8px; }
+#mobile .notes { display: flex; gap: 6px; align-items: flex-start; }
+#mobile .notes span { color: #7d8590; font-size: 11px; width: 2ch; padding-top: 4px; }
+#mobile .notes textarea { flex: 1; font: inherit; font-size: 12px; background: #0a0c10; color: #d7dae0;
+                          border: 1px solid #2f3646; border-radius: 5px; padding: 4px 6px; resize: vertical; }
+/* The page's gutter, whatever the host's shell gives <main>. */
+main:has(> #mobile) { padding: 18px 24px 24px; margin: 0; }

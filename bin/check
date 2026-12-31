@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# THE PRE-PUSH GATE: lint, tests, then the ratchets library's JS/TS quality gate (production code held to
+# tools/js-quality/baseline.tsv) over the commits not yet on origin/main. The library is the submodule
+# vendor/ratchets (git submodule update --init). Exit 0 every step passed, else the failing step's code.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+step() { echo "bin/check: $1" >&2; }
+export PYTHONPATH="vendor/ratchets/python${PYTHONPATH:+:$PYTHONPATH}"
+range="$(git merge-base origin/main HEAD)..HEAD" || exit 2
+step lint; npm run -s lint
+step tests; npm test --silent
+step "js-quality (range $range)"; python3 -B -m ratchets.js_quality check --range "$range"
+step "all passed"

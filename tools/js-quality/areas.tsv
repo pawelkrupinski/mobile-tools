@@ -1,0 +1,4 @@
+# THE MOBILE-TOOLS JS/TS AREAS (ratchets.js_quality): name<TAB>kind<TAB>paths; production is gated against tools/js-quality/baseline.tsv, report is measured only.
+mobile-tools	production	src web
+unit-tests	report	test
+tooling	report	vitest.config.ts
