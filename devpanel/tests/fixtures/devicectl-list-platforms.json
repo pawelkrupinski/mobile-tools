@@ -1,0 +1,117 @@
+{
+ "result": {
+  "devices": [
+   {
+    "connectionProperties": {
+     "transportType": "localNetwork",
+     "tunnelState": "disconnected",
+     "pairingState": "paired"
+    },
+    "deviceProperties": {
+     "name": "Device 0"
+    },
+    "hardwareProperties": {
+     "udid": "00000000-0000000000000000",
+     "platform": "iOS",
+     "deviceType": "iPhone",
+     "reality": "physical"
+    }
+   },
+   {
+    "connectionProperties": {
+     "tunnelState": "unavailable",
+     "pairingState": "paired"
+    },
+    "deviceProperties": {
+     "name": "Device 1"
+    },
+    "hardwareProperties": {
+     "udid": "00000000-0000000000000001",
+     "platform": "iOS",
+     "deviceType": "iPhone",
+     "reality": "physical"
+    }
+   },
+   {
+    "connectionProperties": {
+     "transportType": "sameMachine",
+     "tunnelState": "disconnected",
+     "pairingState": "paired"
+    },
+    "deviceProperties": {
+     "name": "Device 2"
+    },
+    "hardwareProperties": {
+     "udid": "00000000-0000000000000002",
+     "platform": "iOS",
+     "deviceType": "iPad",
+     "reality": "simulated"
+    }
+   },
+   {
+    "connectionProperties": {
+     "transportType": "sameMachine",
+     "tunnelState": "disconnected",
+     "pairingState": "paired"
+    },
+    "deviceProperties": {
+     "name": "Device 3"
+    },
+    "hardwareProperties": {
+     "udid": "00000000-0000000000000003",
+     "platform": "iOS",
+     "deviceType": "iPhone",
+     "reality": "simulated"
+    }
+   },
+   {
+    "connectionProperties": {
+     "transportType": "sameMachine",
+     "tunnelState": "disconnected",
+     "pairingState": "paired"
+    },
+    "deviceProperties": {
+     "name": "Device 4"
+    },
+    "hardwareProperties": {
+     "udid": "00000000-0000000000000004",
+     "platform": "iOS",
+     "deviceType": "iPhone",
+     "reality": "simulated"
+    }
+   },
+   {
+    "connectionProperties": {
+     "transportType": "sameMachine",
+     "tunnelState": "disconnected",
+     "pairingState": "paired"
+    },
+    "deviceProperties": {
+     "name": "Device 5"
+    },
+    "hardwareProperties": {
+     "udid": "00000000-0000000000000005",
+     "platform": "iOS",
+     "deviceType": "iPhone",
+     "reality": "simulated"
+    }
+   },
+   {
+    "connectionProperties": {
+     "transportType": "sameMachine",
+     "tunnelState": "disconnected",
+     "pairingState": "paired"
+    },
+    "deviceProperties": {
+     "name": "Device 6"
+    },
+    "hardwareProperties": {
+     "udid": "00000000-0000000000000006",
+     "platform": "iOS",
+     "deviceType": "iPhone",
+     "reality": "simulated"
+    }
+   }
+  ]
+ }
+}

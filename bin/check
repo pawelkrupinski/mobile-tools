@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# THE PRE-PUSH GATE: lint, tests, then the ratchets library's JS/TS quality gate (production code held to
+# THE PRE-PUSH GATE: lint, tests (TypeScript, Python, the DevPanel on macOS), the Python quality and strict typing gates, and the ratchets library's JS/TS quality gate (production code held to
 # tools/js-quality/baseline.tsv) over the commits not yet on origin/main. The library is the submodule
 # vendor/ratchets (git submodule update --init). Exit 0 every step passed, else the failing step's code.
 set -euo pipefail
@@ -9,5 +9,9 @@ export PYTHONPATH="vendor/ratchets/python${PYTHONPATH:+:$PYTHONPATH}"
 range="$(git merge-base origin/main HEAD)..HEAD" || exit 2
 step lint; npm run -s lint
 step tests; npm test --silent
+step "python tests"; PYTHONPATH=tools:tools/tests python3 -B -m unittest discover -s tools/tests -p '*_test.py'
+if [ "$(uname)" = Darwin ]; then step "devpanel tests"; devpanel/test.sh; else step "devpanel tests: skipped, macOS only"; fi
 step "js-quality (range $range)"; python3 -B -m ratchets.js_quality check --range "$range"
+step "py-quality"; python3 -B -m ratchets.py_quality check --range "$range"
+step "py-types"; python3 -B -m ratchets.py_types check
 step "all passed"

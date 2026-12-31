@@ -1,0 +1,37 @@
+{
+  "//": "Strict pyright for this repository's Python (ratchets.py_types). The cascade rules below are warnings, not counted; every other rule is an error. devpanel/ runs under macOS's /usr/bin/python3 (3.9), tools/ under 3.12.",
+  "include": [
+    "tools",
+    "devpanel"
+  ],
+  "exclude": [
+    "**/node_modules",
+    "**/__pycache__",
+    "**/build"
+  ],
+  "typeCheckingMode": "strict",
+  "reportMissingModuleSource": "none",
+  "reportUnknownVariableType": "warning",
+  "reportUnknownArgumentType": "warning",
+  "reportUnknownMemberType": "warning",
+  "reportUnknownLambdaType": "warning",
+  "reportMissingImports": "warning",
+  "executionEnvironments": [
+    {
+      "root": "devpanel",
+      "pythonVersion": "3.9",
+      "extraPaths": [
+        "devpanel/scripts",
+        "devpanel/tests"
+      ]
+    },
+    {
+      "root": "tools",
+      "pythonVersion": "3.12",
+      "extraPaths": [
+        "tools",
+        "tools/tests"
+      ]
+    }
+  ]
+}

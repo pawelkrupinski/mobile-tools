@@ -7,3 +7,9 @@ table	quality/quality-exceptions.tsv	trailers=Complexity:cognitive,cyclomatic,in
 quality-language	js	areas=tools/js-quality/areas.tsv;baseline=tools/js-quality/baseline.tsv
 table-language	quality/quality-exceptions.tsv	TypeScript
 setting	design-rules	quality/design-rules.tsv
+setting	pyright-baseline	quality/python-types.tsv
+setting	python-roots	tools devpanel
+setting	python-test-markers	_test.py tools/tests/ devpanel/tests/
+setting	quality-baseline	quality/python-quality.tsv
+floor	quality/python-quality.tsv:python-files	10
+table-language	quality/python-quality.tsv	Python

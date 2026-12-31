@@ -1,0 +1,133 @@
+{
+ "deploy-android": {
+  "ran": [],
+  "captured": [
+   [
+    "/bin/sh",
+    "devices"
+   ],
+   [
+    "/bin/sh",
+    "devices"
+   ],
+   [
+    "/bin/sh",
+    "-s",
+    "SER",
+    "shell",
+    "dumpsys",
+    "window"
+   ],
+   [
+    "/bin/sh",
+    "devices"
+   ]
+  ],
+  "execed": {
+   "dir": "/repo/android",
+   "cmd": [
+    "/repo/scripts/android-signed",
+    "./gradlew",
+    "runOnDevice",
+    "-Pserial=SER"
+   ]
+  }
+ },
+ "deploy-ios": {
+  "ran": [
+   [
+    "xcodebuild",
+    "-project",
+    "/repo/ios/Kinowo.xcodeproj",
+    "-scheme",
+    "Kinowo",
+    "-configuration",
+    "Debug",
+    "-destination",
+    "id=00008150-000000000000002B",
+    "-derivedDataPath",
+    "/repo/ios/build/devpanel",
+    "-allowProvisioningUpdates",
+    "-allowProvisioningDeviceRegistration",
+    "build"
+   ]
+  ],
+  "captured": [
+   [
+    "xcrun",
+    "devicectl",
+    "list",
+    "devices",
+    "--json-output",
+    "-q"
+   ],
+   [
+    "xcrun",
+    "devicectl",
+    "device",
+    "info",
+    "lockState",
+    "--device",
+    "00008150-000000000000002B",
+    "--json-output",
+    "-q"
+   ],
+   [
+    "xcrun",
+    "devicectl",
+    "device",
+    "install",
+    "app",
+    "--device",
+    "00008150-000000000000002B",
+    "/repo/ios/build/devpanel/Build/Products/Debug-iphoneos/Kinowo.app"
+   ],
+   [
+    "xcrun",
+    "devicectl",
+    "device",
+    "process",
+    "launch",
+    "--device",
+    "00008150-000000000000002B",
+    "dev.kinowo.Kinowo"
+   ]
+  ]
+ },
+ "run-web": {
+  "ran": [],
+  "captured": [
+   [
+    "lsof",
+    "-ti",
+    "tcp:9000",
+    "-sTCP:LISTEN"
+   ]
+  ],
+  "execed": {
+   "dir": "/repo",
+   "cmd": [
+    "secrets",
+    "run",
+    "movies",
+    "GOOGLE_CLIENT_ID",
+    "GOOGLE_CLIENT_SECRET",
+    "FACEBOOK_APP_ID",
+    "FACEBOOK_APP_SECRET",
+    "--",
+    "./scripts/review-server"
+   ]
+  }
+ },
+ "kill-web": {
+  "ran": [],
+  "captured": [
+   [
+    "lsof",
+    "-ti",
+    "tcp:9000",
+    "-sTCP:LISTEN"
+   ]
+  ]
+ }
+}

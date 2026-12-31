@@ -1,0 +1,25 @@
+{
+  "name": "filmowo",
+  "header": "filmowo dev",
+  "display_name": "filmowo DevPanel",
+  "bundle_id": "dev.filmowo.DevPanel",
+  "repo_root": "../..",
+  "env_defaults": {"FILMOWO_BASE_URL": "https://filmowo.kinowo.net"},
+  "consoles": [{"id": "device", "title": "Device output", "clears_on_run": true}],
+  "buttons": [
+    {"id": "deploy-android", "title": "Android → device", "subtitle": "releaseFast · install · launch", "console": "device",
+     "action": {"kind": "android", "dir": "android", "command": ["./gradlew", "assembleReleaseFast"],
+                "install": {"apk": "app/build/outputs/apk/releaseFast/app-releaseFast.apk", "app_id": "net.pawel.filmowo",
+                            "component": "net.pawel.filmowo/pl.filmowo.MainActivity",
+                            "reverse_if_local": {"url_env": "FILMOWO_BASE_URL", "port_env": "FILMOWO_PORT", "port": 9002}}}},
+    {"id": "deploy-ios", "title": "iOS → device", "subtitle": "build · sign · install · launch", "console": "device",
+     "action": {"kind": "ios", "project": "ios/Filmowo.xcodeproj", "scheme": "Filmowo", "derived_data": "ios/build/device",
+                "devices": "all", "device_env": "FILMOWO_IOS_UDID", "destination": "generic", "locked": "skip",
+                "bundle_id": "pl.filmowo.Filmowo",
+                "team": {"env": "FILMOWO_DEV_TEAM", "keychain": true},
+                "build_args": ["-allowProvisioningUpdates", "DEVELOPMENT_TEAM={team}", "COMPILER_INDEX_STORE_ENABLE=NO"],
+                "skip_build_if_unchanged": ["ios/Filmowo", "ios/FilmowoCore", "ios/Filmowo.xcodeproj/project.pbxproj"]}},
+    {"id": "test-android", "title": "Android tests", "subtitle": "testDebugUnitTest", "console": "device",
+     "action": {"kind": "command", "dir": "android", "command": ["./gradlew", "--no-daemon", "testDebugUnitTest"]}}
+  ]
+}
