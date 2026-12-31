@@ -30,6 +30,13 @@ class FilesContract(unittest.TestCase):
     def test_in_memory(self) -> None:
         self.check(FakeFiles(), "/repo")
 
+    def test_a_key_is_written_where_only_its_owner_reads(self) -> None:
+        files = SystemFiles()
+        directory = files.private_directory()
+        self.addCleanup(files.remove_tree, directory)
+        files.write_text(f"{directory}/key", "k")
+        self.assertEqual((0o700, 0o600), (os.stat(directory).st_mode & 0o777, os.stat(f"{directory}/key").st_mode & 0o777))
+
 
 class RunnerTest(unittest.TestCase):
     def test_captures_and_reports_a_missing_program(self) -> None:

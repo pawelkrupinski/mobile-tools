@@ -20,6 +20,7 @@ class Ios:
     bundle_id: str = ""
     team_id: str = ""
     provisioning_profile: str = ""
+    key_prefix: str = ""           # before APP_STORE_KEY_ID, _ISSUER_ID, _KEY_P8: src/config.ts's `stores` prefix
     minimum_sdk: str = ""          # "" = any
     linux_image: str = ""          # "" = no Linux build of the package
     screenshot_test: str = ""      # Target/Class
@@ -42,6 +43,7 @@ class Android:
 @dataclass(frozen=True)
 class Simulators:
     ledger: str = "~/.cache/ios-simulators"
+    device: str = "iPhone 17"      # what `destination` looks for first
     governor: List[str] = field(default_factory=list[str])  # argv prefix a booting run goes under; none = as given
 
 

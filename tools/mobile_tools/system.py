@@ -54,6 +54,7 @@ class Files(Protocol):
     def remove(self, path: str) -> None: ...
     def remove_tree(self, path: str) -> None: ...
     def copy_tree(self, source: str, target: str) -> None: ...
+    def private_directory(self) -> str: ...  # new, empty, outside every checkout, its owner's alone
 
 
 def text_of(files: Files, path: str) -> str:
@@ -125,6 +126,9 @@ class SystemFiles:
 
     def copy_tree(self, source: str, target: str) -> None:
         shutil.copytree(source, target, dirs_exist_ok=True)
+
+    def private_directory(self) -> str:
+        return tempfile.mkdtemp(prefix="mobile-tools-")
 
 
 def current_directory() -> str:

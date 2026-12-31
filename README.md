@@ -47,7 +47,7 @@ Options: `--dry-run`, `--version X.Y.Z`, `--force`, `--only ios|android`, `--not
   `Release mobile <version>`, touching only `appRoot` (the lane refuses to push otherwise).
 - `scripts/ios-release.sh`: test, archive, upload, tag `mobile-ios-<version>`; leaves altool's output,
   with its `Delivery UUID`, in `ios/build/release/upload.log`. It reads the App Store Connect key from
-  the environment (the configured names), else from the vault itself.
+  the environment (`[ios] key_prefix` + the names above); by hand, run it under `secrets run`.
 - `scripts/tag-mobile-release.sh android <version> <sha>`: tags `mobile-android-<version>`.
 - `android/`: `./gradlew :app:testDebugUnitTest :app:publishReleaseBundle` (gradle-play-publisher, to
   `internal`), signing from `<PREFIX>_RELEASE_STORE_FILE`, `_STORE_PASSWORD`, `_KEY_ALIAS`,

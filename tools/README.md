@@ -11,9 +11,10 @@ processes and files behind `mobile_tools/system.py`, tests with their in-memory 
 | `version` | `scripts/mobile_release.py` (+test), `scripts/mobile-release.sh`, `scripts/mobile-version-check.sh` |
 | `tag` | `scripts/tag-mobile-release.sh` (+test) |
 | `signed` | the env-checking half of `scripts/android-signed`; reading keys from a vault stays with the release lane |
-| `ios-release` | `scripts/ios_release.py`, `ios-release.sh` (+tests); vault loading (`app-store-credentials.sh`) stays with the lane |
+| `ios-release` | `scripts/ios_release.py`, `ios-release.sh` (+tests); the key comes from the environment (`key_prefix`), as `secrets run` gives it |
 | `compile-check` | `scripts/ios_compile_check.py`, `ios-compile-check.sh` (+tests) |
 | `simulators` | `scripts/ios-simulators` (+`ios-simulators-test.sh`) |
+| `destination` | `scripts/ci/ios-sim-destination.sh` (+test); its `IOS_SIM_DEVICE` is `[simulators] device` |
 | `swift-shuffled`, `devtest-shuffled` | `ios/scripts/swift_test_shuffled.py`, `android/scripts/devtest_shuffled.py`, `scripts/lib/mobile/seeded_order.py` (+tests) |
 | `devtest` | `android/scripts/devtest.sh` |
 | `screenshots` | the capture-and-size-check part of `ios/scripts/store_screenshots.py`, `android/scripts/store_screenshots*.py`, `lib/mobile/store_screenshots_common.py` |
@@ -35,6 +36,7 @@ scheme = "Kinowo"
 bundle_id = "dev.kinowo.Kinowo"
 team_id = "<its team>"
 provisioning_profile = "Kinowo App Store"
+key_prefix = ""
 minimum_sdk = "27.1"
 linux_image = "swift:6.2"
 [android]
@@ -55,4 +57,4 @@ Bitcashier's is `bitcashier/mobile/mobile-tools.toml`.
 - `devtest` has no `--skip-live-youtube`: movies passes
   `-Pandroid.testInstrumentationRunnerArguments.notAnnotation=pl.kinowo.RequiresLiveYouTube` as a gradle word.
 - `compile-check` names its Linux volume after the image and checkout (`linux_image` empty = no Linux build).
-- `ios-release` refuses a dirty tree, and takes the App Store Connect key from the environment only.
+- `ios-release` takes the App Store Connect key from the environment only: a run by hand goes under `secrets run`.

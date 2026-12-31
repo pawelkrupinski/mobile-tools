@@ -43,6 +43,9 @@ class FakeFiles:
         for name in self.under(source):
             self.contents[target + name[len(source):]] = self.contents[name]
 
+    def private_directory(self) -> str:
+        return "/private/mobile-tools-1"
+
 
 class FakeChild:
     pid = 100

@@ -1,13 +1,14 @@
 """mobile-tools <command> [arguments...]: the composition root. Run from anywhere inside the product's checkout; the
 config is the nearest `mobile-tools.toml` at or above the current directory.
 
-  version  tag  signed  ios-release  compile-check  simulators  screenshots  devtest  devtest-shuffled  swift-shuffled"""
+  version  tag  signed  ios-release  compile-check  simulators  destination  screenshots
+  devtest  devtest-shuffled  swift-shuffled"""
 from __future__ import annotations
 
 from typing import Callable, Dict, Sequence
 
-from mobile_tools import (compile_check, devtest, devtest_shuffled, ios_release, screenshots, signing, simulators,
-                          swift_shuffled, tag, version)
+from mobile_tools import (compile_check, destination, devtest, devtest_shuffled, ios_release, screenshots, signing,
+                          simulators, swift_shuffled, tag, version)
 from mobile_tools import system
 from mobile_tools.config import parse
 from mobile_tools.context import Context
@@ -16,7 +17,8 @@ from mobile_tools.system import SystemFiles, SystemRunner, text_of
 FILE = "mobile-tools.toml"
 COMMANDS: Dict[str, Callable[[Context, Sequence[str]], int]] = {
     "version": version.run, "tag": tag.run, "signed": signing.run, "ios-release": ios_release.run,
-    "compile-check": compile_check.run, "simulators": simulators.run, "screenshots": screenshots.run,
+    "compile-check": compile_check.run, "simulators": simulators.run, "destination": destination.run,
+    "screenshots": screenshots.run,
     "devtest": devtest.run, "devtest-shuffled": devtest_shuffled.run, "swift-shuffled": swift_shuffled.run,
 }
 
