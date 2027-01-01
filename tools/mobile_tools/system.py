@@ -16,6 +16,16 @@ class Stream(enum.Enum):
     ANSWER = "answer"      # stdout alone in Finished.output, for a program to read; stderr to this process's
 
 
+class Group(enum.Enum):
+    SHARED = "shared"  # this process's group: Ctrl-C at the terminal reaches the child too
+    OWN = "own"        # its own: a signal sent to it reaches every process it started
+
+
+def exit_status(status: int) -> int:
+    """A signalled child's negative status as the shell's 128 + signal."""
+    return status if status >= 0 else 128 - status
+
+
 @dataclass(frozen=True)
 class Command:
     argv: Sequence[str]
@@ -24,6 +34,8 @@ class Command:
     environment: Mapping[str, str] = field(default_factory=dict[str, str])  # added to the inherited one
     input: bytes = b""
     timeout: Optional[float] = None  # seconds; past it the child is killed and Finished.code is TIMED_OUT
+    log: str = ""  # `start` only: the child's stdout and stderr go to this file, made anew
+    group: Group = Group.SHARED  # `start` only
 
 
 class Child(Protocol):
@@ -42,6 +54,23 @@ class Finished:
 class Runner(Protocol):
     def run(self, command: Command) -> Finished: ...
     def start(self, command: Command) -> Child: ...
+
+
+class Held(Protocol):
+    def release(self) -> None: ...
+
+
+class Host(Protocol):
+    """The machine as a long-running command sees it: the clocks, signals, ports and a lock held by one process."""
+
+    def now(self) -> float: ...        # seconds since 1970
+    def monotonic(self) -> float: ...  # seconds, for deadlines
+    def sleep(self, seconds: float) -> None: ...
+    def pid(self) -> int: ...
+    def port_is_free(self, port: int) -> bool: ...
+    def try_lock(self, path: str) -> Optional[Held]: ...  # None: held; a holder that dies lets go
+    def watch_signals(self) -> None: ...  # from now on SIGINT, SIGTERM and SIGHUP are noted, not fatal
+    def interrupted(self) -> Optional[int]: ...  # the first signal noted
 
 
 class Files(Protocol):

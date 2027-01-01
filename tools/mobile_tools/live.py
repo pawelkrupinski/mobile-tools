@@ -1,14 +1,19 @@
 """system.py's effects on the real machine: child processes, the file system, and the inherited environment."""
 from __future__ import annotations
 
+import fcntl
 import fnmatch
 import os
 import shutil
+import signal
+import socket
 import subprocess
 import tempfile
+import time
+from types import FrameType
 from typing import Dict, List, Optional
 
-from mobile_tools.system import TIMED_OUT, Child, Command, Finished, Stream
+from mobile_tools.system import TIMED_OUT, Child, Command, Finished, Group, Held, Stream
 
 
 class SystemRunner:
@@ -28,12 +33,21 @@ class SystemRunner:
 
     def start(self, command: Command) -> Child:
         environment = {**os.environ, **command.environment}
-        return SystemChild(subprocess.Popen(list(command.argv), cwd=command.directory, env=environment))
+        own = command.group is Group.OWN
+        if not command.log:
+            return SystemChild(subprocess.Popen(list(command.argv), cwd=command.directory, env=environment,
+                                                start_new_session=own), command.group)
+        os.makedirs(os.path.dirname(command.log) or ".", exist_ok=True)
+        with open(command.log, "wb") as log:
+            return SystemChild(subprocess.Popen(list(command.argv), cwd=command.directory, env=environment, stdout=log,
+                                                stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                                start_new_session=own), command.group)
 
 
 class SystemChild:
-    def __init__(self, process: "subprocess.Popen[bytes]") -> None:
+    def __init__(self, process: "subprocess.Popen[bytes]", group: Group = Group.SHARED) -> None:
         self.process = process
+        self.group = group
         self.pid = process.pid
 
     def wait_up_to(self, seconds: float) -> Optional[int]:
@@ -43,7 +57,67 @@ class SystemChild:
             return None
 
     def send_signal(self, number: int) -> None:
-        self.process.send_signal(number)
+        if self.group is not Group.OWN:
+            self.process.send_signal(number)
+            return
+        try:
+            os.killpg(self.pid, number)  # the leader may be gone with its children still running
+        except (ProcessLookupError, PermissionError):  # macOS says "not permitted" of a group of zombies
+            pass
+
+
+class SystemLock:
+    def __init__(self, descriptor: int) -> None:
+        self.descriptor = descriptor
+
+    def release(self) -> None:
+        os.close(self.descriptor)
+
+
+class SystemHost:
+    def __init__(self) -> None:
+        self.signals: List[int] = []
+
+    def now(self) -> float:
+        return time.time()
+
+    def monotonic(self) -> float:
+        return time.monotonic()
+
+    def sleep(self, seconds: float) -> None:
+        time.sleep(seconds)
+
+    def pid(self) -> int:
+        return os.getpid()
+
+    def port_is_free(self, port: int) -> bool:
+        with socket.socket() as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                probe.bind(("127.0.0.1", port))
+            except OSError:
+                return False
+        return True
+
+    def try_lock(self, path: str) -> Optional[Held]:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        descriptor = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)  # not inherited by children
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(descriptor)
+            return None
+        return SystemLock(descriptor)
+
+    def watch_signals(self) -> None:
+        def note(number: int, _frame: Optional[FrameType]) -> None:
+            self.signals.append(number)
+
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(number, note)
+
+    def interrupted(self) -> Optional[int]:
+        return self.signals[0] if self.signals else None
 
 
 class SystemFiles:

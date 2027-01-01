@@ -18,7 +18,7 @@ from types import FrameType
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple, cast
 
 from mobile_tools.context import Context
-from mobile_tools.system import Child, Command, Stream
+from mobile_tools.system import Child, Command, Stream, exit_status
 
 AGENT_NAME = re.compile(r"^(agent|red\d+|fixer\d*)-", re.IGNORECASE)
 TEST_PROCESS = re.compile(r"xcodebuild|xctest|XCTRunner")
@@ -122,11 +122,6 @@ def _forward(child: Child) -> None:
 
     for number in (signal.SIGTERM, signal.SIGINT):
         signal.signal(number, handler)
-
-
-def exit_status(status: int) -> int:
-    """A signalled child's negative status as the shell's 128 + signal."""
-    return status if status >= 0 else 128 - status
 
 
 def _await(context: Context, child: Child, before: Set[str]) -> int:

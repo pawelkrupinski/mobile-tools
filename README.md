@@ -2,7 +2,8 @@
 
 Shared by the mobile apps of movies (Kinowo) and bitcashier: the /mobile release page, the command
 that ships one version to the App Store and Google Play, the store clients, and the test, simulator,
-signing, tagging and store-image tools.
+signing, tagging and store-image tools,
+and the headless Android emulator for UI tests.
 
 - Nothing product-specific lives here. Each product passes a typed config: ids, paths, languages,
   secret names.

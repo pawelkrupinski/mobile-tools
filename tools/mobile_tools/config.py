@@ -49,14 +49,28 @@ class Simulators:
 
 
 @dataclass(frozen=True)
+class Emulator:
+    avd: str = ""                  # the name of the product's own Android Virtual Device; "" = none
+    system_image: str = ""         # system-images;android-36;google_apis;arm64-v8a, already installed
+    width: int = 1080
+    height: int = 2400
+    density: int = 420
+    animations: str = "off"        # "on" for tests that need them
+    memory_mb: int = 2048
+    data_gb: int = 6
+    reverse_ports: List[int] = field(default_factory=list[int])  # the device's ports that reach this machine's
+
+
+@dataclass(frozen=True)
 class Config:
     product: Product
     ios: Ios
     android: Android
     simulators: Simulators
+    emulator: Emulator
 
 
-Section = TypeVar("Section", Product, Ios, Android, Simulators)
+Section = TypeVar("Section", Product, Ios, Android, Simulators, Emulator)
 
 
 class ConfigError(ValueError):
@@ -74,4 +88,5 @@ def _section(table: Dict[str, Any], name: str, kind: Type[Section]) -> Section:
 def parse(text: str) -> Config:
     table = tomllib.loads(text)
     return Config(_section(table, "product", Product), _section(table, "ios", Ios),
-                  _section(table, "android", Android), _section(table, "simulators", Simulators))
+                  _section(table, "android", Android), _section(table, "simulators", Simulators),
+                  _section(table, "emulator", Emulator))

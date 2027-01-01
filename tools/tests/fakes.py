@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import fnmatch
 import posixpath
-from typing import Dict, List, Mapping, Optional
+from typing import Dict, List, Mapping, Optional, Set
 
 from mobile_tools.config import parse
 from mobile_tools.context import Context
-from mobile_tools.system import Command, Finished
+from mobile_tools.system import Command, Finished, Held
 
 
 class FakeFiles:
@@ -61,6 +61,52 @@ class FakeChild:
 
     def send_signal(self, number: int) -> None:
         del number
+
+
+class FakeLock:
+    def __init__(self, locked: Set[str], path: str) -> None:
+        self.locked, self.path = locked, path
+
+    def release(self) -> None:
+        self.locked.discard(self.path)
+
+
+class FakeHost:
+    """Time passes only by sleeping. `lock_free_at` is when another process's hold of every lock ends."""
+
+    def __init__(self, lock_free_at: float = 0.0) -> None:
+        self.elapsed = 0.0
+        self.lock_free_at = lock_free_at
+        self.locked: Set[str] = set()
+        self.busy_ports: Set[int] = set()
+        self.signal_at: Optional[float] = None  # a SIGINT arrives then
+
+    def now(self) -> float:
+        return 1_800_000_000.0 + self.elapsed
+
+    def monotonic(self) -> float:
+        return self.elapsed
+
+    def sleep(self, seconds: float) -> None:
+        self.elapsed += seconds
+
+    def pid(self) -> int:
+        return 42
+
+    def port_is_free(self, port: int) -> bool:
+        return port not in self.busy_ports
+
+    def try_lock(self, path: str) -> Optional[Held]:
+        if path in self.locked or self.elapsed < self.lock_free_at:
+            return None
+        self.locked.add(path)
+        return FakeLock(self.locked, path)
+
+    def watch_signals(self) -> None:
+        pass
+
+    def interrupted(self) -> Optional[int]:
+        return 2 if self.signal_at is not None and self.elapsed >= self.signal_at else None
 
 
 class FakeRunner:

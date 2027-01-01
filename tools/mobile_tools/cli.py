@@ -2,17 +2,17 @@
 config is the nearest `mobile-tools.toml` at or above the current directory, or the one in $MOBILE_TOOLS_PRODUCT.
 
   version  tag  signed  ios-release  compile-check  simulators  destination  screenshots
-  devtest  devtest-shuffled  swift-shuffled"""
+  devtest  devtest-shuffled  swift-shuffled  emulator"""
 from __future__ import annotations
 
 from typing import Callable, Dict, Sequence
 
-from mobile_tools import (compile_check, destination, devtest, devtest_shuffled, ios_release, screenshots, signing,
-                          simulators, swift_shuffled, tag, version)
+from mobile_tools import (compile_check, destination, devtest, devtest_shuffled, emulator, ios_release, screenshots,
+                          signing, simulators, swift_shuffled, tag, version)
 from mobile_tools import live
 from mobile_tools.config import parse
 from mobile_tools.context import Context
-from mobile_tools.live import SystemFiles, SystemRunner
+from mobile_tools.live import SystemFiles, SystemHost, SystemRunner
 from mobile_tools.system import text_of
 
 FILE = "mobile-tools.toml"
@@ -20,6 +20,7 @@ COMMANDS: Dict[str, Callable[[Context, Sequence[str]], int]] = {
     "version": version.run, "tag": tag.run, "signed": signing.run, "ios-release": ios_release.run,
     "compile-check": compile_check.run, "simulators": simulators.run, "destination": destination.run,
     "screenshots": screenshots.run,
+    "emulator": lambda context, arguments: emulator.run(context, SystemHost(), arguments),
     "devtest": devtest.run, "devtest-shuffled": devtest_shuffled.run, "swift-shuffled": swift_shuffled.run,
 }
 
