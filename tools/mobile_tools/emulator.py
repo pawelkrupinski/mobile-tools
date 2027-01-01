@@ -103,7 +103,8 @@ def _pause(session: Session, seconds: float) -> None:
 
 
 def _answer(session: Session, *argv: str, timeout: float = ADB_SECONDS) -> str:
-    done = session.context.runner.run(Command(argv, session.context.root, Stream.ANSWER, timeout=timeout))
+    # both streams: a failure answers "" whatever it said, and adb's "device offline" during a boot is not ours to print
+    done = session.context.runner.run(Command(argv, session.context.root, Stream.CAPTURED, timeout=timeout))
     return done.output.strip() if done.code == 0 else ""
 
 
