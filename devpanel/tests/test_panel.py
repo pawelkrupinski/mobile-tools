@@ -31,6 +31,8 @@ class BuildTest(unittest.TestCase):
             self.assertEqual(Path(info["DevPanelConfig"]).resolve(), Path(f"{tmp}/movies/devpanel.json").resolve())
             self.assertEqual(Path(info["DevPanelRunner"]), DEVPANEL / "scripts/devpanel.py")
 
+
+class ScriptTest(unittest.TestCase):
     def test_shell_scripts_parse(self) -> None:
         for script in ("build.sh", "test.sh"):
             with self.subTest(script):

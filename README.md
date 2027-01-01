@@ -59,5 +59,7 @@ environment, for a signed build on a device.
 
 ## Checking
 
-`npm test`, `npm run lint`, and `bin/check` (adds the ratchets library's JS/TS gate; needs the
-`vendor/ratchets` submodule).
+`bin/check` runs everything: lint, the TypeScript, Python and DevPanel tests, and the ratchets
+library's gates. It needs `npm ci` and the `vendor/ratchets` submodule; a missing tool is exit 2.
+CI (`.github/workflows/ci.yml`) runs the same command on Linux, where only the DevPanel's Swift
+build test is skipped.

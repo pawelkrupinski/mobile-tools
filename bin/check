@@ -1,17 +1,46 @@
 #!/usr/bin/env bash
-# THE PRE-PUSH GATE: lint, tests (TypeScript, Python, the DevPanel on macOS), the Python quality and strict typing gates, and the ratchets library's JS/TS quality gate (production code held to
-# tools/js-quality/baseline.tsv) over the commits not yet on origin/main. The library is the submodule
-# vendor/ratchets (git submodule update --init). Exit 0 every step passed, else the failing step's code.
+# THE PRE-PUSH GATE, and the CI job (.github/workflows/ci.yml runs it on every push to main and pull request into main):
+# run bin/check before every push to main (after `git fetch origin`), and push only on exit 0. In order, stopping at the
+# first failure: lint, the TypeScript, Python and DevPanel tests, then the ratchets library's gates (the submodule
+# vendor/ratchets: git submodule update --init) over the range below.
+#
+# RANGE. bin/check                          the commits not yet on origin/main: merge-base(origin/main, HEAD)..HEAD
+#        bin/check --ci AFTER BRANCH SINCE  CI: BASE..AFTER, BASE from ratchets.gate_base: the last commit the gate
+#                                           PASSED on BRANCH, a branch's fork point off origin/main when none passed,
+#                                           SINCE (may be empty) when given; main with no passed ancestor exits 2.
+#
+# EXIT. 0 every step passed; 2 a tool is missing or a gate could not measure; otherwise the failing step's own code.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 step() { echo "bin/check: $1" >&2; }
+missing() { echo "bin/check: missing $1" >&2; exit 2; }
+usage() { echo "usage: bin/check [--ci AFTER BRANCH SINCE]" >&2; exit 2; }
+# Exit 2 unless every tool and checkout the steps need is here. lsof and ps: the DevPanel's real-process tests.
+require() {
+    for tool in git node npm python3 lsof ps; do command -v "$tool" >/dev/null || missing "$tool"; done
+    # On macOS the Swift build test must run, not skip.
+    if [ "$(uname)" = Darwin ]; then command -v swiftc >/dev/null || missing swiftc; fi
+    [ -d vendor/ratchets/python ] || missing "vendor/ratchets (git submodule update --init)"
+    [ -d node_modules ] || missing "node_modules (npm ci)"
+}
+require
 export PYTHONPATH="vendor/ratchets/python${PYTHONPATH:+:$PYTHONPATH}"
-range="$(git merge-base origin/main HEAD)..HEAD" || exit 2
+case "$#:${1:-}" in
+    0:) range="$(git merge-base origin/main HEAD)..HEAD" || exit 2 ;;
+    4:--ci) range="$(python3 -B -m ratchets.gate_base --workflow ci.yml --after "$2" --branch "$3" --since "$4")..$2" || exit 2 ;;
+    *) usage ;;
+esac
 step lint; npm run -s lint
 step tests; npm test --silent
-step "python tests"; PYTHONPATH=tools:tools/tests python3 -B -m unittest discover -s tools/tests -p '*_test.py'
-if [ "$(uname)" = Darwin ]; then step "devpanel tests"; devpanel/test.sh; else step "devpanel tests: skipped, macOS only"; fi
+step "python tests"; PYTHONPATH="tools:tools/tests:$PYTHONPATH" python3 -B -m unittest discover -s tools/tests -p '*_test.py'
+if [ "$(uname)" != Darwin ]; then step "devpanel: the Swift panel build test needs macOS and is skipped here"; fi
+step "devpanel tests"; devpanel/test.sh
+step "trailers (range $range)"; python3 -B -m ratchets.trailers lint --range "$range"
+step "py-types (range $range)"; python3 -B -m ratchets.py_types check --range "$range"
+step "py-quality (range $range)"; python3 -B -m ratchets.py_quality check --range "$range"
+step "naming (range $range)"; python3 -B -m ratchets.naming_lint check --range "$range"
+step "shell (range $range)"; python3 -B -m ratchets.shell_gate check --range "$range"
+step "concepts (range $range)"; python3 -B -m ratchets.concept_gate check --range "$range"
+step "tables"; python3 -B -m ratchets.tables check
 step "js-quality (range $range)"; python3 -B -m ratchets.js_quality check --range "$range"
-step "py-quality"; python3 -B -m ratchets.py_quality check --range "$range"
-step "py-types"; python3 -B -m ratchets.py_types check
 step "all passed"

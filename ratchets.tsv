@@ -13,3 +13,12 @@ setting	python-test-markers	_test.py tools/tests/ devpanel/tests/
 setting	quality-baseline	quality/python-quality.tsv
 floor	quality/python-quality.tsv:python-files	10
 table-language	quality/python-quality.tsv	Python
+# The shell gate (ratchets.shell_gate): the tracked shell scripts, held to the limits in quality/shell-baseline.tsv.
+setting	shell-baseline	quality/shell-baseline.tsv
+floor	quality/shell-baseline.tsv:shell-scripts	3
+# The concept duplication gate (ratchets.concept_gate): one concept written twice in the Python of python-roots or the TS of src and web.
+setting	concept-baseline	quality/concept-baseline.tsv
+floor	quality/concept-baseline.tsv:concept-files	10
+setting	concept-languages	py js
+setting	concept-js-roots	src web
+table-language	quality/concept-baseline.tsv	TypeScript,Python
