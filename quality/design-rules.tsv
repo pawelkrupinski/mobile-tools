@@ -1,3 +1,3 @@
 # THE DESIGN RULES of this package (ratchets design_check, over the library defaults): the only Python modules that may
 # touch the clock, processes, the environment, files or the network directly. Every other module receives them.
-adapter	py	tools/mobile_tools/live.py	process env files network
+adapter	py	tools/mobile_tools/live.py	clock process env files network
