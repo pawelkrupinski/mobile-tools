@@ -90,16 +90,16 @@ class Command:
     env: Environment
     directory: str
     command: Tuple[str, ...]
-    free_port: Optional[int]
+    free_ports: Tuple[int, ...]
     lan_relay: Optional[int]
 
 
 @dataclass(frozen=True)
-class FreePort:
-    port: int
+class FreePorts:
+    ports: Tuple[int, ...]
 
 
-Action = Union[Android, Ios, Command, FreePort]
+Action = Union[Android, Ios, Command, FreePorts]
 
 
 def _environment(node: Node) -> Environment:
@@ -167,7 +167,8 @@ def _ios(node: Node) -> Ios:
 
 
 def _command(node: Node) -> Command:
-    return Command(_environment(node), node.text("dir", "."), node.texts("command"), node.maybe_number("free_port"),
+    port = node.maybe_number("free_port")
+    return Command(_environment(node), node.text("dir", "."), node.texts("command"), () if port is None else (port,),
                    node.maybe_number("lan_relay"))
 
 
@@ -175,7 +176,7 @@ KINDS: Dict[str, Callable[[Node], Action]] = {
     "android": _android,
     "ios": _ios,
     "command": _command,
-    "free-port": lambda node: FreePort(node.number("port")),
+    "free-port": lambda node: FreePorts((node.number("port"),)),
 }
 
 

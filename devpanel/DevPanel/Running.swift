@@ -16,8 +16,8 @@ extension AppDelegate {
         start(button: id, variant: nil, repoRoot: nil)
     }
 
-    private func start(button id: String, variant: String?, repoRoot: String?) {
-        guard let spec = config.buttons.first(where: { $0.id == id }), let console = consoles[spec.console] else {
+    func start(button id: String, variant: String?, repoRoot: String?) {
+        guard let spec = config.runnable.first(where: { $0.id == id }), let console = consoles[spec.console] else {
             NSSound.beep(); return
         }
         let title = spec.variants?.first { $0.id == variant }.map { "\(spec.title) · \($0.title)" } ?? spec.title

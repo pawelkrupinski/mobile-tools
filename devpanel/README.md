@@ -1,6 +1,6 @@
 # DevPanel
 
-A small always-on-top macOS palette of dev actions, shared by every product that builds mobile apps.
+A small always-on-top macOS palette of dev actions, shared by the products' repositories.
 The panel and the runner hold nothing product-specific: each product has one JSON config and a
 `runDevPanel.sh` that calls `build.sh <config>`.
 
@@ -16,6 +16,10 @@ into Info.plist: re-run the build after moving either repository.
 
 - One button per config entry; output streams into the button's console, each with a **Stop**
   button. A console with `clears_on_run` is emptied at each run; the others keep their scrollback.
+- A **service** (a long-running command, such as an api or a dev server) has no button: its console's row
+  carries Start, Stop and, with `open_url`, Open, and its scrollback survives restarts. A panel with services
+  has **Deploy** (restart them all) and **Stop all** (stop them and free their ports) in the header; closing
+  the panel stops them too.
 - All consoles folded: a narrow fixed size. One open: resizable, width remembered. ⌘C / ⌘A work.
 - **Long-press or right-click** a button to run it on another git worktree (`DEVPANEL_REPO_ROOT`), or
   as one of its variants.
@@ -28,7 +32,9 @@ into Info.plist: re-run the build after moving either repository.
 title), `header`, `display_name`, `bundle_id`, `menu_bar_title` (optional), `repo_root` (relative to
 the config's folder), `local_config` (default `devpanel.local.json`, gitignore it), `env_defaults`,
 `consoles` (`id`, `title`, `clears_on_run`), `buttons` (`id`, `title`, `subtitle`, `console`,
-`action`, `variants`: `id`, `title`, `override` merged over the action).
+`action`, `variants`: `id`, `title`, `override` merged over the action), `services` (`id`, `title`,
+`subtitle`, `ports`: freed before each start and by Stop all, `open_url` (optional), `action`: of kind
+`command`, without `free_port`). `consoles` and `buttons` must be there, empty in a panel of services only.
 
 Every action but `free-port` takes `env` (set), `env_defaults` (set when unset) and `java` (a JDK
 version for `JAVA_HOME`).
@@ -43,7 +49,7 @@ version for `JAVA_HOME`).
 Placeholders: `{repo}`, `{home}` (commands and env), `{config_dir}` (commands), `{serial}`
 (`serial_arg`), `{team}` (`build_args`), `{lan_ip}` (`launch_env`).
 
-Working examples: `tests/configs/movies.json` and `tests/configs/recommend.json`.
+Working examples: `movies.json`, `recommend.json` and `services.json` in `tests/configs/`.
 
 ## Device waits
 

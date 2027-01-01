@@ -12,7 +12,7 @@ extension AppDelegate {
 
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        var views: [NSView] = [label, spacer]
+        var views: [NSView] = serviceHeaderButtons() + [label, spacer]
 
         // The Mac's LAN IP + a copy button, so the dev server running here is one
         // glance away from being opened on a phone on the same Wi-Fi. Hidden when
@@ -85,11 +85,15 @@ extension AppDelegate {
         b.alignment = .center
         b.imagePosition = .noImage
         b.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        b.identifier = NSUserInterfaceItemIdentifier(spec.id)
+        addWorktreePicker(to: b)
+        return b
+    }
+
+    func addWorktreePicker(to button: NSButton) {
         let g = NSPressGestureRecognizer(target: self, action: #selector(longPress(_:)))
         g.minimumPressDuration = 0.4
-        b.addGestureRecognizer(g)
-        b.identifier = NSUserInterfaceItemIdentifier(spec.id)
-        b.toolTip = "Click to run · long-press or right-click to pick a worktree"
-        return b
+        button.addGestureRecognizer(g)
+        button.toolTip = "Click to run · long-press or right-click to pick a worktree"
     }
 }

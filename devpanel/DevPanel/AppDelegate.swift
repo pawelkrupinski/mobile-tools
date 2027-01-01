@@ -17,14 +17,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         self.config = config
         self.installation = installation
         self.repoRoot = config.repoRoot(configPath: installation.config)
-        self.consoles = Dictionary(config.consoles.map {
+        self.consoles = Dictionary(config.allConsoles.map {
             ($0.id, ConsoleView(title: $0.title, clearsOnRun: $0.clears_on_run ?? false))
         }, uniquingKeysWith: { first, _ in first })
         super.init()
     }
 
     /// The consoles in the config's order, top to bottom.
-    var orderedConsoles: [ConsoleView] { config.consoles.compactMap { consoles[$0.id] } }
+    var orderedConsoles: [ConsoleView] { config.allConsoles.compactMap { consoles[$0.id] } }
 
     var anyExpanded: Bool { orderedConsoles.contains { $0.isExpanded } }
 
@@ -48,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         content.addArrangedSubview(headerRow())
         for spec in config.buttons { content.addArrangedSubview(button(for: spec)) }
+        addServiceControls()
         for console in orderedConsoles {
             content.addArrangedSubview(console.container)
             console.onLayoutChange = { [weak self] in self?.relayout() }
@@ -105,8 +106,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     // The close traffic-light quits the app (accessory app — no Dock icon to
-    // reopen a merely-closed window from).
-    func windowWillClose(_ notification: Notification) { NSApp.terminate(nil) }
+    // reopen a merely-closed window from). Services would outlive it unseen, so they stop.
+    func windowWillClose(_ notification: Notification) {
+        stopServices()
+        NSApp.terminate(nil)
+    }
 
     @objc func hidePanel() { panel.orderOut(nil) }
 

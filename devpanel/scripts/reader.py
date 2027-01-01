@@ -51,6 +51,12 @@ class Node:
             raise ConfigError(f"{self.where}: {key} must be a list of strings")
         return tuple(cast(List[str], items))
 
+    def numbers(self, key: str) -> Tuple[int, ...]:
+        items = cast(List[object], self._get(key, list, []))
+        if not all(isinstance(item, int) and not isinstance(item, bool) for item in items):
+            raise ConfigError(f"{self.where}: {key} must be a list of numbers")
+        return tuple(cast(List[int], items))
+
     def table(self, key: str) -> Dict[str, str]:
         node = self.child(key)
         if node is None:

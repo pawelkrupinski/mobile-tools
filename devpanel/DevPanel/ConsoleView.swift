@@ -12,6 +12,7 @@ final class ConsoleView: NSObject {
     private let stopButton = NSButton()
     private let textView = LogTextView()
     private let scroll = NSScrollView()
+    private let controls = NSStackView()
     private(set) var isExpanded = false
     private var runner: CommandRunner?
 
@@ -83,7 +84,7 @@ final class ConsoleView: NSObject {
     private func assemble() {
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let controls = NSStackView(views: [disclosure, status, spacer, stopButton])
+        for view in [disclosure, status, spacer, stopButton] { controls.addArrangedSubview(view) }
         controls.orientation = .horizontal
         controls.distribution = .fill
         controls.alignment = .centerY
@@ -98,11 +99,24 @@ final class ConsoleView: NSObject {
         }
     }
 
-    /// Stop what this console runs, then run `arguments` under a login bash in it.
+    /// A service's row: what it is until it first runs, and its own buttons before Stop.
+    func addControls(_ buttons: [NSButton], subtitle: String) {
+        status.stringValue = subtitle
+        for button in buttons {
+            controls.insertArrangedSubview(button, at: controls.arrangedSubviews.count - 1)
+        }
+    }
+
+    /// Open the console and run `arguments` in it.
     func run(arguments: [String], label: String, repoRoot: String?) {
+        setExpanded(true)
+        runAsFolded(arguments: arguments, label: label, repoRoot: repoRoot)
+    }
+
+    /// Stop what this console runs, then run `arguments` under a login bash in it, leaving it open or folded.
+    func runAsFolded(arguments: [String], label: String, repoRoot: String?) {
         runner?.stop()
         if clearsOnRun { textView.string = "" }
-        setExpanded(true)
         let place = repoRoot.map { " @ \(($0 as NSString).lastPathComponent)" } ?? ""
         append("\n── \(label)\(place) ─────────────\n")
         status.stringValue = "running…"

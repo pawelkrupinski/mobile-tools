@@ -50,6 +50,24 @@ private func stopWorks() -> Bool {
     return gone
 }
 
+/// Several services run at once, and stopping one leaves the others running.
+private func servicesRunSideBySide() -> Bool {
+    let runners = (0..<2).map { CommandRunner(callbackQueue: DispatchQueue(label: "devpanel.selftest.service\($0)")) }
+    let exits = runners.map { runner -> DispatchSemaphore in
+        let exited = DispatchSemaphore(value: 0)
+        runner.onExit = { _ in exited.signal() }
+        runner.run(executable: "/bin/sh", arguments: ["-c", "sleep 30"])
+        return exited
+    }
+    let together = runners.allSatisfy(\.isRunning)
+    runners[0].stop()
+    let firstStopped = exits[0].wait(timeout: .now() + 10) == .success
+    let secondRuns = runners[1].isRunning
+    runners[1].stop()
+    let secondStopped = exits[1].wait(timeout: .now() + 10) == .success
+    return together && firstStopped && secondRuns && secondStopped && !runners.contains(where: \.isRunning)
+}
+
 /// The real button command line reaches devpanel.py (an unknown button prints its
 /// usage and exits 2), and a runner path that is shell syntax stays a path.
 private func commandLineWorks(_ installation: Installation) -> Bool {
@@ -76,16 +94,18 @@ private func addressRuleWorks() -> Bool {
 
 private func configWorks(_ installation: Installation) -> Bool {
     guard let config = try? PanelConfig.load(installation.config) else { return false }
-    let consoles = Set(config.consoles.map(\.id))
-    return !config.buttons.isEmpty && config.buttons.allSatisfy { consoles.contains($0.console) }
+    let consoles = Set(config.allConsoles.map(\.id))
+    return !config.runnable.isEmpty && config.runnable.allSatisfy { consoles.contains($0.console) }
+        && (config.services ?? []).compactMap(\.open_url).allSatisfy { URL(string: $0) != nil }
         && config.repoRoot(configPath: installation.config).hasPrefix("/")
         && worktreePaths("worktree /a b\nHEAD x\n\nworktree /c\n") == ["/a b", "/c"]
 }
 
 func runSelfTest(_ installation: Installation) -> Never {
-    let results = [("stream", streamingWorks()), ("stop", stopWorks()), ("command", commandLineWorks(installation)),
+    let results = [("stream", streamingWorks()), ("stop", stopWorks()),
+                   ("services", servicesRunSideBySide()), ("command", commandLineWorks(installation)),
                    ("ip", addressRuleWorks()), ("config", configWorks(installation))]
     let failed = results.filter { !$0.1 }.map(\.0)
-    print(failed.isEmpty ? "SELFTEST_OK stream+stop+command+ip+config" : "SELFTEST_FAIL \(failed)")
+    print(failed.isEmpty ? "SELFTEST_OK stream+stop+services+command+ip+config" : "SELFTEST_FAIL \(failed)")
     exit(failed.isEmpty ? 0 : 1)
 }

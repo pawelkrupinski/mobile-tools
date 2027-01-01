@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Dict, List, Sequence, Tuple, cast
 
-from actions import Action, parse_action
+from actions import Action, Command, FreePorts, parse_action
 from reader import ConfigError, Node
 
 __all__ = ["Button", "Config", "ConfigError", "Console", "Variant", "load", "parse"]
@@ -88,6 +88,22 @@ def _console(node: Node) -> Console:
     return console
 
 
+def _service(node: Node) -> Tuple[Console, Button]:
+    """A long-running command with a console of its own. To the runner it is one more button, whose `stop` variant
+    (the panel's Stop all) frees its ports."""
+    action = node.child("action")
+    parsed = None if action is None else parse_action(action)
+    if not isinstance(parsed, Command) or parsed.free_ports:
+        raise ConfigError(f"{node.where}: action must be a command, its ports in the service's ports")
+    if not node.text("open_url", "http://").startswith(("http://", "https://")):
+        raise ConfigError(f"{node.where}: open_url must be an http or https address")
+    name, title, ports = node.text("id"), node.text("title"), node.numbers("ports")
+    button = Button(name, title, node.text("subtitle"), name, replace(parsed, free_ports=ports),
+                    (Variant("stop", "Stop", FreePorts(ports)),))
+    node.done()
+    return Console(name, title, clears_on_run=False), button
+
+
 def _unique(ids: Sequence[str], what: str) -> None:
     for name in ids:
         if ids.count(name) > 1:
@@ -105,8 +121,9 @@ def _check(consoles: Sequence[Console], buttons: List[Button]) -> None:
 
 def parse(raw: object, where: str = "config") -> Config:
     node = Node(raw, where)
-    consoles = [_console(child) for child in node.children("consoles")]
-    buttons = [_button(child) for child in node.children("buttons")]
+    services = [_service(child) for child in node.children("services")]
+    consoles = [_console(child) for child in node.children("consoles")] + [console for console, _ in services]
+    buttons = [_button(child) for child in node.children("buttons")] + [button for _, button in services]
     _check(consoles, buttons)
     config = Config(
         name=node.text("name"), header=node.text("header"), display_name=node.text("display_name"),

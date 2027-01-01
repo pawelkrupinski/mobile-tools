@@ -15,7 +15,7 @@ from typing import Dict, Mapping, Optional, Sequence
 
 import android_deploy
 import ios_deploy
-from actions import Android, Command, Environment, FreePort, Ios, Preconditions
+from actions import Android, Command, Environment, FreePorts, Ios, Preconditions
 from config import Button, Config, ConfigError, load
 from host import Context, Host, announce, expand, say, warn, with_dev_tool_path
 from processes import free_port, listeners
@@ -50,8 +50,8 @@ def _apply(ctx: Context, config: Config, environment: Environment) -> None:
 
 
 def _command(ctx: Context, action: Command, label: str) -> int:
-    if action.free_port is not None:
-        free_port(ctx, action.free_port)
+    for port in action.free_ports:
+        free_port(ctx, port)
     workdir = ctx.repo_root / action.directory
     values = {"repo": str(ctx.repo_root), "home": str(Path.home()), "config_dir": str(ctx.config_dir)}
     cmd = [expand(word, values) for word in action.command]
@@ -82,9 +82,10 @@ def _unmet(ctx: Context, requires: Preconditions) -> str:
 
 def _run(ctx: Context, config: Config, button: Button, variant: str) -> int:
     action = button.action if not variant else next(v.action for v in button.variants if v.id == variant)
-    if isinstance(action, FreePort):
-        say(f"▶ free :{action.port}")
-        free_port(ctx, action.port)
+    if isinstance(action, FreePorts):
+        for port in action.ports:
+            say(f"▶ free :{port}")
+            free_port(ctx, port)
         return 0
     _apply(ctx, config, action.env)
     if isinstance(action, Command):

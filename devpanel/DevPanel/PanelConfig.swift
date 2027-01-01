@@ -21,6 +21,14 @@ struct PanelConfig: Decodable {
         let variants: [Variant]?
     }
 
+    /// A long-running command with its own console: Start, Stop and (with `open_url`) Open in the console's row.
+    struct Service: Decodable {
+        let id: String
+        let title: String
+        let subtitle: String
+        let open_url: String?
+    }
+
     let name: String
     let header: String
     let display_name: String
@@ -28,6 +36,19 @@ struct PanelConfig: Decodable {
     let repo_root: String
     let consoles: [Console]
     let buttons: [Button]
+    let services: [Service]?
+
+    /// Everything a click can run: the buttons, and each service as a button over the console of its own id.
+    var runnable: [Button] {
+        buttons + (services ?? []).map {
+            Button(id: $0.id, title: $0.title, subtitle: $0.subtitle, console: $0.id, variants: nil)
+        }
+    }
+
+    /// The consoles top to bottom: the declared ones, then the services' (which keep their scrollback).
+    var allConsoles: [Console] {
+        consoles + (services ?? []).map { Console(id: $0.id, title: $0.title, clears_on_run: false) }
+    }
 
     static func load(_ path: String) throws -> PanelConfig {
         try JSONDecoder().decode(PanelConfig.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
