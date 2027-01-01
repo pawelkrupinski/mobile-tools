@@ -38,6 +38,7 @@ step "devpanel tests"; devpanel/test.sh
 step "trailers (range $range)"; python3 -B -m ratchets.trailers lint --range "$range"
 step "py-types (range $range)"; python3 -B -m ratchets.py_types check --range "$range"
 step "py-quality (range $range)"; python3 -B -m ratchets.py_quality check --range "$range"
+step "design (range $range)"; python3 -B -m ratchets.design_check check --range "$range"
 step "naming (range $range)"; python3 -B -m ratchets.naming_lint check --range "$range"
 step "shell (range $range)"; python3 -B -m ratchets.shell_gate check --range "$range"
 step "concepts (range $range)"; python3 -B -m ratchets.concept_gate check --range "$range"

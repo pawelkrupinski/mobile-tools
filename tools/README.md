@@ -1,7 +1,7 @@
 # Mobile tools shared by movies and Bitcashier
 
 **Target library: `mobile-tools`** (`~/projects/mobile-tools`), as `tools/`. Stdlib-only Python 3.11+, typed config,
-processes and files behind `mobile_tools/system.py`, tests with their in-memory twins. Nothing product-specific.
+processes and files behind `mobile_tools/system.py` (live: `mobile_tools/live.py`), tests with their in-memory twins. Nothing product-specific.
 
     PYTHONPATH=<here> python3 -B -m mobile_tools <command>      # reads the nearest mobile-tools.toml at or above cwd
     PYTHONPATH=<here>:<here>/tests python3 -B -m unittest discover -s <here>/tests -p '*_test.py'

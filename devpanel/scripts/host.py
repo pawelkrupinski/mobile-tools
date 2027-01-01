@@ -1,61 +1,12 @@
-"""The seam between the actions and the machine: every command, sleep and environment change goes through `Host`."""
+"""What every action is handed (`Context`, its `Host` the seam to the machine) and the helpers they share."""
 from __future__ import annotations
 
-import os
-import socket
-import subprocess
 import sys
-import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Mapping, Optional, Sequence, Tuple
+from typing import Dict, Mapping, Optional, Sequence
 
-import relay
-
-
-class Host:
-    """The real machine: the only place commands are actually run."""
-
-    def run(self, cmd: Sequence[str], cwd: Optional[Path] = None) -> int:
-        """Run with output streamed straight to our stdout; return the exit code."""
-        sys.stdout.flush()
-        return subprocess.call(list(cmd), cwd=cwd)
-
-    def capture(self, cmd: Sequence[str], cwd: Optional[Path] = None, stdin: str = "") -> Tuple[int, str]:
-        """Run with stdout+stderr merged and captured; (127, "") if not found."""
-        try:
-            done = subprocess.run(list(cmd), cwd=cwd, input=stdin.encode(), stdout=subprocess.PIPE,
-                                  stderr=subprocess.STDOUT)
-        except OSError:
-            return 127, ""
-        return done.returncode, done.stdout.decode("utf-8", "replace")
-
-    def exec(self, cwd: Path, cmd: Sequence[str]) -> None:
-        """Replace this process, so a long-running sbt/gradle owns the console."""
-        sys.stdout.flush()
-        os.chdir(cwd)
-        os.execvp(cmd[0], list(cmd))
-
-    def run_with_relay(self, cwd: Path, cmd: Sequence[str], lan_ip: str, port: int) -> int:
-        """Run a server that listens on loopback while passing connections to `lan_ip` on to it."""
-        sys.stdout.flush()
-        return relay.run(cwd, cmd, lan_ip, port, port)
-
-    def export(self, values: Mapping[str, str]) -> None:
-        os.environ.update(values)
-
-    def lan_ip(self) -> str:
-        """This Mac's address on the local network, "" when it has none. Sends no packet."""
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
-            try:
-                probe.connect(("10.255.255.255", 1))
-            except OSError:
-                return ""
-            address = str(probe.getsockname()[0])
-        return "" if address.startswith("127.") else address
-
-    def sleep(self, seconds: float) -> None:
-        time.sleep(seconds)
+from machine import Host
 
 
 @dataclass

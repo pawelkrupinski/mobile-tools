@@ -1,4 +1,4 @@
-"""In-memory twins of mobile_tools.system (held to one contract by system_test.py)."""
+"""In-memory twins of mobile_tools.live (held to one contract by system_test.py)."""
 from __future__ import annotations
 
 import fnmatch

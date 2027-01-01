@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Dict, Union
 
 from config import Config, ConfigError, load
+from machine import Host
 
 RUNNER = Path(__file__).resolve().parent / "devpanel.py"
 
@@ -31,8 +32,7 @@ def main(argv: "list[str]") -> int:
     except ConfigError as error:
         print(f"✗ {error}", file=sys.stderr)
         return 2
-    with open(argv[1], "wb") as handle:
-        plistlib.dump(info(config, config_path), handle)
+    Host().write_bytes(argv[1], plistlib.dumps(info(config, config_path)))
     return 0
 
 

@@ -4,7 +4,7 @@
     devpanel.py <config.json> <button> [<variant>]
 
 Stdlib only, and 3.9-compatible: the panel runs it with the system /usr/bin/python3. Every side effect goes
-through `Host`, so the tests drive the real logic against scripted device replies instead of real phones.
+through `Host` (machine.py), so the tests drive the real logic against scripted device replies instead of real phones.
 """
 from __future__ import annotations
 
@@ -117,9 +117,10 @@ def main(argv: Sequence[str]) -> int:
     except ConfigError as error:
         warn(f"✗ {error}")
         return 2
-    os.environ.update(with_dev_tool_path(os.environ))
-    env = dict(os.environ)
-    ctx = Context(host=Host(), env=env, repo_root=repo_root(env, path.parent, config), config_dir=path.parent)
+    host = Host()
+    host.export(with_dev_tool_path(host.environment()))
+    env = host.environment()
+    ctx = Context(host=host, env=env, repo_root=repo_root(env, path.parent, config), config_dir=path.parent)
     return run_button(ctx, config, argv[1], argv[2] if len(argv) == 3 else "")
 
 

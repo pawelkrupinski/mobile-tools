@@ -9,10 +9,11 @@ from typing import Callable, Dict, Sequence
 
 from mobile_tools import (compile_check, destination, devtest, devtest_shuffled, ios_release, screenshots, signing,
                           simulators, swift_shuffled, tag, version)
-from mobile_tools import system
+from mobile_tools import live
 from mobile_tools.config import parse
 from mobile_tools.context import Context
-from mobile_tools.system import SystemFiles, SystemRunner, text_of
+from mobile_tools.live import SystemFiles, SystemRunner
+from mobile_tools.system import text_of
 
 FILE = "mobile-tools.toml"
 COMMANDS: Dict[str, Callable[[Context, Sequence[str]], int]] = {
@@ -24,10 +25,10 @@ COMMANDS: Dict[str, Callable[[Context, Sequence[str]], int]] = {
 
 
 def _context() -> Context:
-    root = system.checkout_root(system.current_directory(), FILE)
+    root = live.checkout_root(live.current_directory(), FILE)
     files = SystemFiles()
     config = parse(text_of(files, f"{root}/{FILE}"))
-    return Context(config, files, SystemRunner(), system.environment(), root)
+    return Context(config, files, SystemRunner(), live.environment(), root)
 
 
 def main(argv: Sequence[str]) -> int:

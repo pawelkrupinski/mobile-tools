@@ -6,7 +6,8 @@ import tempfile
 import unittest
 
 from fakes import FakeFiles
-from mobile_tools.system import Command, Files, Stream, SystemFiles, SystemRunner, text_of
+from mobile_tools.live import SystemFiles, SystemRunner, checkout_root
+from mobile_tools.system import Command, Files, Stream, text_of
 
 
 class FilesContract(unittest.TestCase):
@@ -36,6 +37,17 @@ class FilesContract(unittest.TestCase):
         self.addCleanup(files.remove_tree, directory)
         files.write_text(f"{directory}/key", "k")
         self.assertEqual((0o700, 0o600), (os.stat(directory).st_mode & 0o777, os.stat(f"{directory}/key").st_mode & 0o777))
+
+
+class CheckoutRootTest(unittest.TestCase):
+    def test_the_nearest_directory_holding_the_marker_else_the_start(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            deep = f"{root}/a/b"
+            os.makedirs(deep)
+            self.assertEqual(deep, checkout_root(deep, "no-such-marker.toml"))
+            for marked in (root, f"{root}/a"):
+                SystemFiles().write_text(f"{marked}/marker.toml", "")
+                self.assertEqual(marked, checkout_root(deep, "marker.toml"))
 
 
 class RunnerTest(unittest.TestCase):

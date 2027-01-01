@@ -1,9 +1,7 @@
 """adb: finding it, picking the phone, and waiting until that phone is authorised and unlocked."""
 from __future__ import annotations
 
-import os
 import re
-import shutil
 from pathlib import Path
 from typing import List, Optional, Tuple
 
@@ -17,16 +15,16 @@ def resolve_adb(ctx: Context, android_dir: Path) -> Optional[str]:
     if override:
         candidates = [override]
     else:
-        on_path = shutil.which("adb", path=ctx.env.get("PATH"))
+        on_path = ctx.host.which("adb", ctx.env.get("PATH"))
         if on_path:
             return on_path
         candidates = [f"{sdk}/platform-tools/adb" for sdk in _sdk_dirs(ctx, android_dir) if sdk]
-    return next((c for c in candidates if os.path.isfile(c) and os.access(c, os.X_OK)), None)
+    return next((c for c in candidates if ctx.host.is_executable(c)), None)
 
 
 def _sdk_dirs(ctx: Context, android_dir: Path) -> List[str]:
-    props = android_dir / "local.properties"
-    named = re.findall(r"^sdk\.dir=(.*)$", props.read_text(), re.M) if props.is_file() else []
+    props = ctx.host.text_if_file(android_dir / "local.properties")
+    named = re.findall(r"^sdk\.dir=(.*)$", props, re.M)
     return [*named, ctx.env.get("ANDROID_HOME", ""), ctx.env.get("ANDROID_SDK_ROOT", ""),
             str(Path.home() / "Library/Android/sdk")]
 

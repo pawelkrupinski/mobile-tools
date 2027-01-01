@@ -2,9 +2,7 @@
 from __future__ import annotations
 
 import json
-import os
 import re
-import tempfile
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Sequence, cast
 
@@ -26,18 +24,13 @@ class Device:
 
 def devicectl_json(ctx: Context, args: Sequence[str]) -> Optional[Document]:
     """`xcrun devicectl <args>`'s --json-output document, or None on failure."""
-    fd, path = tempfile.mkstemp(suffix=".json")
-    os.close(fd)
-    try:
-        rc, _ = ctx.host.capture(["xcrun", "devicectl", *args, "--json-output", path, "-q"])
-        if rc != 0:
-            return None
-        with open(path) as handle:
-            return cast(Document, json.load(handle))
-    except (OSError, ValueError):
+    text = ctx.host.capture_json_output(["xcrun", "devicectl", *args])
+    if text is None:
         return None
-    finally:
-        os.unlink(path)
+    try:
+        return cast(Document, json.loads(text))
+    except ValueError:
+        return None
 
 
 def _object(value: object) -> Document:

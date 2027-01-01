@@ -56,4 +56,4 @@ Working examples: `tests/configs/movies.json` and `tests/configs/recommend.json`
 ## Layout
 
 `DevPanel/` the Swift app; `scripts/` the runner (stdlib, 3.9-compatible, every side effect behind
-`host.Host`); `tests/` the actions against a scripted Host and captured devicectl replies.
+`host.Host`, whose real implementation is `scripts/machine.py`); `tests/` the actions against a scripted Host and captured devicectl replies.

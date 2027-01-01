@@ -22,3 +22,11 @@ floor	quality/concept-baseline.tsv:concept-files	10
 setting	concept-languages	py js
 setting	concept-js-roots	src web
 table-language	quality/concept-baseline.tsv	TypeScript,Python
+# THE DESIGN RULES (ratchets design_check, naming_lint): naming, effects, state, mixed functions, fan-out and distance of the
+# Python of python-roots, held to zero: the IO modules are the `adapter` rows of the rules table, and the baseline is empty.
+setting	design-exemptions	quality/design-exemptions.tsv
+setting	design-baseline	quality/design-baseline.tsv
+table	quality/design-exemptions.tsv	trailers=Naming:suffix,abbreviation|Design:effect,state,import-io,mixed,optional-boolean,thread-local|Coupling:fanout,distance,layer,unplaced,dircycle,databag,datafanout;limited=yes
+floor	quality/design-baseline.tsv:python-files	20
+table-language	quality/design-baseline.tsv	Python
+table-language	quality/design-exemptions.tsv	Python

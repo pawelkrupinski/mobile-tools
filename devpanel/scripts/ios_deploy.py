@@ -61,10 +61,9 @@ def _build(ctx: Context, action: Ios, udid: str, team: str, derived: Path) -> in
                       *[expand(word, values) for word in action.build_args], "build"])
 
 
-def _bundle_id(app: Path) -> str:
+def _bundle_id(ctx: Context, app: Path) -> str:
     """Read from the fresh build, so a team-namespace change doesn't break the launch step."""
-    with open(app / "Info.plist", "rb") as handle:
-        return cast(str, plistlib.load(handle)["CFBundleIdentifier"])
+    return cast(str, plistlib.loads(ctx.host.read_bytes(app / "Info.plist"))["CFBundleIdentifier"])
 
 
 def _launch(action: Ios, udid: str, bundle_id: str, lan_ip: str) -> List[str]:
@@ -81,7 +80,7 @@ def _install(udid: str, app: Path) -> List[str]:
 
 def _waiting_fan_out(ctx: Context, action: Ios, devices: List[Device], app: Path, lan_ip: str) -> int:
     """Each device in turn, waiting out a locked screen; the first other failure stops."""
-    bundle_id = action.bundle_id or _bundle_id(app)
+    bundle_id = action.bundle_id or _bundle_id(ctx, app)
     for device in devices:
         for cmd in (_install(device.udid, app), _launch(action, device.udid, bundle_id, lan_ip)):
             rc = run_unlocked(ctx, cmd)
@@ -92,7 +91,7 @@ def _waiting_fan_out(ctx: Context, action: Ios, devices: List[Device], app: Path
 
 def _best_effort_fan_out(ctx: Context, action: Ios, devices: List[Device], app: Path, lan_ip: str) -> int:
     """Every device is tried: one locked or unreachable one can't fail the rest."""
-    bundle_id = action.bundle_id or _bundle_id(app)
+    bundle_id = action.bundle_id or _bundle_id(ctx, app)
     failed: List[str] = []
     for device in devices:
         say(f"\n\033[1m▶ deploy → {device.describe()}\033[0m")
