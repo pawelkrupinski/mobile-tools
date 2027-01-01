@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   check:
-    runs-on: [ self-hosted, builder ]
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       actions: read # ratchets.gate_base reads this workflow's passed runs
