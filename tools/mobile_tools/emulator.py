@@ -15,7 +15,7 @@ import enum
 import os
 import signal
 from dataclasses import dataclass, replace
-from typing import Iterator, List, Optional, Sequence
+from typing import Generator, List, Optional, Sequence
 
 from mobile_tools import avd
 from mobile_tools.context import NOT_CONFIGURED, Context
@@ -172,7 +172,7 @@ class Start(enum.Enum):
 
 
 @contextlib.contextmanager
-def _emulator(session: Session, start: Start) -> Iterator[Running]:
+def _emulator(session: Session, start: Start) -> Generator[Running, None, None]:
     """An emulator that is stopped, by its own pid, however the block ends."""
     _check_signals(session)
     name, port = session.context.config.emulator.avd, _free_port(session)
@@ -352,7 +352,7 @@ def _holder_named(session: Session) -> str:
 
 
 @contextlib.contextmanager
-def _the_one_emulator(session: Session, wait: float) -> Iterator[None]:
+def _the_one_emulator(session: Session, wait: float) -> Generator[None, None, None]:
     path = os.path.join(session.state, "emulator.lock")
     deadline, told = session.host.monotonic() + wait, -60.0
     held = session.host.try_lock(path)
