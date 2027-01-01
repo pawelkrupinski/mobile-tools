@@ -1,5 +1,5 @@
 """mobile-tools <command> [arguments...]: the composition root. Run from anywhere inside the product's checkout; the
-config is the nearest `mobile-tools.toml` at or above the current directory.
+config is the nearest `mobile-tools.toml` at or above the current directory, or the one in $MOBILE_TOOLS_PRODUCT.
 
   version  tag  signed  ios-release  compile-check  simulators  destination  screenshots
   devtest  devtest-shuffled  swift-shuffled"""
@@ -25,10 +25,11 @@ COMMANDS: Dict[str, Callable[[Context, Sequence[str]], int]] = {
 
 
 def _context() -> Context:
-    root = live.checkout_root(live.current_directory(), FILE)
+    directory, environment = live.current_directory(), live.environment()
+    root = environment.get("MOBILE_TOOLS_PRODUCT") or live.checkout_root(directory, FILE)
     files = SystemFiles()
     config = parse(text_of(files, f"{root}/{FILE}"))
-    return Context(config, files, SystemRunner(), live.environment(), root)
+    return Context(config, files, SystemRunner(), environment, root, directory)
 
 
 def main(argv: Sequence[str]) -> int:

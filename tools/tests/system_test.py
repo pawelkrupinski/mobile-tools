@@ -7,7 +7,7 @@ import unittest
 
 from fakes import FakeFiles
 from mobile_tools.live import SystemFiles, SystemRunner, checkout_root
-from mobile_tools.system import Command, Files, Stream, text_of
+from mobile_tools.system import TIMED_OUT, Command, Files, Stream, text_of
 
 
 class FilesContract(unittest.TestCase):
@@ -55,3 +55,13 @@ class RunnerTest(unittest.TestCase):
         runner = SystemRunner()
         self.assertEqual("hi\n", runner.run(Command(["echo", "hi"], ".", Stream.CAPTURED)).output)
         self.assertEqual(127, runner.run(Command(["no-such-program-here"], ".", Stream.CAPTURED)).code)
+
+    def test_an_answer_is_standard_output_alone(self) -> None:
+        both = ["sh", "-c", "echo answer; echo noise >&2"]
+        runner = SystemRunner()
+        self.assertEqual("answer\n", runner.run(Command(both, ".", Stream.ANSWER)).output)
+        self.assertIn("noise", runner.run(Command(both, ".", Stream.CAPTURED)).output)
+
+    def test_a_command_that_outlasts_its_time_is_ended(self) -> None:
+        done = SystemRunner().run(Command(["sleep", "30"], ".", Stream.ANSWER, timeout=0.2))
+        self.assertEqual(TIMED_OUT, done.code)

@@ -16,4 +16,5 @@ class Context:
     files: Files
     runner: Runner
     environment: Mapping[str, str]
-    root: str
+    root: str       # the product: where mobile-tools.toml is
+    directory: str  # where the caller stands: a command the caller names runs there

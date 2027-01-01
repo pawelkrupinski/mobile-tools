@@ -7,9 +7,13 @@ from dataclasses import dataclass, field
 from typing import List, Mapping, Optional, Protocol, Sequence
 
 
+TIMED_OUT = 124  # as timeout(1)
+
+
 class Stream(enum.Enum):
     LIVE = "live"          # the child writes to this process's terminal; Finished.output is empty
     CAPTURED = "captured"  # stdout and stderr together, in Finished.output
+    ANSWER = "answer"      # stdout alone in Finished.output, for a program to read; stderr to this process's
 
 
 @dataclass(frozen=True)
@@ -19,6 +23,7 @@ class Command:
     stream: Stream = Stream.LIVE
     environment: Mapping[str, str] = field(default_factory=dict[str, str])  # added to the inherited one
     input: bytes = b""
+    timeout: Optional[float] = None  # seconds; past it the child is killed and Finished.code is TIMED_OUT
 
 
 class Child(Protocol):

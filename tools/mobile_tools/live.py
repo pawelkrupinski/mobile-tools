@@ -8,19 +8,22 @@ import subprocess
 import tempfile
 from typing import Dict, List, Optional
 
-from mobile_tools.system import Child, Command, Finished, Stream
+from mobile_tools.system import TIMED_OUT, Child, Command, Finished, Stream
 
 
 class SystemRunner:
     def run(self, command: Command) -> Finished:
         environment = {**os.environ, **command.environment}
-        captured = command.stream is Stream.CAPTURED
+        captured = command.stream is not Stream.LIVE
         try:
             done = subprocess.run(list(command.argv), cwd=command.directory, env=environment, check=False,
                                   input=command.input, stdout=subprocess.PIPE if captured else None,
-                                  stderr=subprocess.STDOUT if captured else None)
+                                  stderr=subprocess.STDOUT if command.stream is Stream.CAPTURED else None,
+                                  timeout=command.timeout)
         except FileNotFoundError as missing:
             return Finished(127, f"{missing.filename}: not found\n")
+        except subprocess.TimeoutExpired:
+            return Finished(TIMED_OUT, f"{command.argv[0]}: no answer in {command.timeout} s\n")
         return Finished(done.returncode, done.stdout.decode(errors="replace") if captured else "")
 
     def start(self, command: Command) -> Child:

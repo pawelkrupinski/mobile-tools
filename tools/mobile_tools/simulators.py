@@ -6,11 +6,13 @@ Simulators of an agent (name `agent-`, `red<N>-`, `fixer<N>-`, or in the ledger)
 owner booted by hand is never one."""
 from __future__ import annotations
 
+import argparse
 import enum
 import json
 import os
 import re
 import signal
+from dataclasses import dataclass
 from functools import partial
 from types import FrameType
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple, cast
@@ -21,6 +23,7 @@ from mobile_tools.system import Child, Command, Stream
 AGENT_NAME = re.compile(r"^(agent|red\d+|fixer\d*)-", re.IGNORECASE)
 TEST_PROCESS = re.compile(r"xcodebuild|xctest|XCTRunner")
 POLL_SECONDS = 1.0
+ANSWER_SECONDS = 60.0  # simctl can hang
 
 
 def booted_in(listing: str) -> Dict[str, str]:
@@ -59,15 +62,16 @@ def idle_for(udid: str, processes: Sequence[str]) -> Optional[int]:
     return None if used or not ages else ages[0]
 
 
-def idle_agent(udid: str, name: str, ledger: Set[str], processes: Sequence[str], idle_hours: float) -> bool:
+def idle_agent(udid: str, name: str, ledger: Set[str], processes: Sequence[str], idle_hours: float) -> Optional[int]:
+    """Seconds an agent's Simulator has been up once idle past `idle_hours`; None for any other."""
     if not (AGENT_NAME.match(name) or udid in ledger):
-        return False
+        return None
     age = idle_for(udid, processes)
-    return age is not None and age >= idle_hours * 3600
+    return age if age is not None and age >= idle_hours * 3600 else None
 
 
 def _captured(context: Context, *argv: str) -> str:
-    done = context.runner.run(Command(argv, context.root, Stream.CAPTURED))
+    done = context.runner.run(Command(argv, context.root, Stream.ANSWER, timeout=ANSWER_SECONDS))
     return done.output if done.code == 0 else ""
 
 
@@ -106,6 +110,8 @@ def unclaimed_by_others(fresh: Sequence[str], tree_table: str, process_table: st
 
 
 def _ours(context: Context, fresh: Sequence[str], child: int) -> List[str]:
+    if not fresh:
+        return []
     tree_table = _captured(context, "ps", "-axo", "pid=,ppid=")
     return unclaimed_by_others(fresh, tree_table, _captured(context, "ps", "-axo", "pid=,etime=,args="), child)
 
@@ -139,10 +145,13 @@ def _release(context: Context, before: Set[str], child: int, command: str) -> No
     list(map(partial(_shutdown_booted, context, command), _claim(context, before, child).items()))
 
 
+def _governor(context: Context) -> List[str]:
+    return [word.replace("{root}", context.root) for word in context.config.simulators.governor]
+
+
 def _run_command(context: Context, command: Sequence[str]) -> int:
     devices = _booted(context)
-    wrapped = [*context.config.simulators.governor, *reuse_booted(command, devices)]
-    child = context.runner.start(Command(wrapped, context.root))
+    child = context.runner.start(Command([*_governor(context), *reuse_booted(command, devices)], context.directory))
     _forward(child)
     try:
         return exit_status(_await(context, child, set(devices)))
@@ -162,25 +171,54 @@ def _claim(context: Context, before: Set[str], child: int) -> Dict[str, str]:
     return {udid: after[udid] for udid in fresh}
 
 
-def due_for_sweep(booted: Mapping[str, str], ledger: Set[str], processes: Sequence[str],
-                  arguments: Sequence[str]) -> Dict[str, str]:
-    hours = float(arguments[arguments.index("--idle-hours") + 1]) if "--idle-hours" in arguments else 2.0
-    return {udid: name for udid, name in booted.items() if idle_agent(udid, name, ledger, processes, hours)}
+@dataclass(frozen=True)
+class Due:
+    """An agent's Simulator idle past the bound, and the seconds it has been up."""
+    udid: str
+    name: str
+    age: int
 
 
-def _take(context: Context, arguments: Sequence[str], due: Tuple[str, str]) -> None:
-    if "--dry-run" in arguments:
-        print(f"simulators: would shut down {due[1]} {due[0]}")
+class Mode(enum.Enum):
+    SHUT_DOWN = "shut down"
+    ONLY_SAY = "to shut down"
+
+
+@dataclass(frozen=True)
+class SweepRequest:
+    idle_hours: float
+    mode: Mode
+
+
+def sweep_request(arguments: Sequence[str]) -> SweepRequest:
+    """The sweep's options; one it does not know ends the program, so a mistyped --dry-run shuts nothing down."""
+    parser = argparse.ArgumentParser(prog="simulators sweep")
+    parser.add_argument("--idle-hours", type=float, default=2.0)
+    parser.add_argument("--dry-run", dest="mode", action="store_const", const=Mode.ONLY_SAY, default=Mode.SHUT_DOWN)
+    options = parser.parse_args(arguments)
+    return SweepRequest(options.idle_hours, options.mode)
+
+
+def due_for_sweep(booted: Mapping[str, str], ledger: Set[str], processes: Sequence[str], idle_hours: float) -> List[Due]:
+    ages = {udid: idle_agent(udid, name, ledger, processes, idle_hours) for udid, name in booted.items()}
+    return [Due(udid, booted[udid], age) for udid, age in ages.items() if age is not None]
+
+
+def _take(context: Context, mode: Mode, due: Due) -> None:
+    up = f"up {due.age // 3600} h"
+    if mode is Mode.ONLY_SAY:
+        print(f"simulators: would shut down {due.name} {due.udid} ({up})")
     else:
-        _shutdown(context, due[0], f"{due[1]}, an agent's, idle")
+        _shutdown(context, due.udid, f"{due.name} {up}, an agent's")
 
 
 def _sweep(context: Context, arguments: Sequence[str]) -> int:
+    request = sweep_request(arguments)
     ledger = set(map(os.path.basename, context.files.under(_ledger(context))))
     processes = _captured(context, "ps", "-axo", "pid=,etime=,args=").splitlines()
-    due = due_for_sweep(_booted(context), ledger, processes, arguments)
-    list(map(partial(_take, context, arguments), due.items()))
-    print(f"simulators: {len(due)} agent Simulator(s)")
+    due = due_for_sweep(_booted(context), ledger, processes, request.idle_hours)
+    list(map(partial(_take, context, request.mode), due))
+    print(f"simulators: {len(due)} agent Simulator(s) {request.mode.value}")
     return 0
 
 
@@ -199,7 +237,8 @@ def asked(arguments: Sequence[str]) -> Tuple[Action, List[str]]:
     """What the words ask for, with the words that action takes (`run`'s command without its `--`)."""
     if arguments[:1] == ["sweep"]:
         return Action.SWEEP, list(arguments[1:])
-    command = [word for word in arguments[1:] if word != "--"] if arguments[:1] == ["run"] else []
+    command = list(arguments[1:]) if arguments[:1] == ["run"] else []
+    command = command[1:] if command[:1] == ["--"] else command  # a later `--` is the command's own
     return (Action.RUN if command else Action.USAGE), command
 
 

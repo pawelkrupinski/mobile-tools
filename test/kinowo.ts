@@ -29,7 +29,7 @@ export const KINOWO: MobileProject = {
   sharedPaths: [],
   ios: {
     id: "6792566321",
-    bundleId: "net.pawel.kinowo",
+    bundleId: "dev.kinowo.Kinowo",
     privacyPolicyUrls: {
       pl: "https://kinowo.net/privacy-policy?lang=pl",
       "en-GB": "https://showtimes.cc/uk/privacy-policy?lang=en",
