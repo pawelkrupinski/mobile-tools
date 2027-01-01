@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # THE PRE-PUSH GATE, and the CI job (.github/workflows/ci.yml runs it on every push to main and pull request into main):
 # run bin/check before every push to main (after `git fetch origin`), and push only on exit 0. In order, stopping at the
-# first failure: lint, the TypeScript, Python and DevPanel tests, then the ratchets library's gates (the submodule
+# first failure: lint, the TypeScript and Python tests, then the ratchets library's gates (the submodule
 # vendor/ratchets: git submodule update --init) over the range below.
 #
 # RANGE. bin/check                          the commits not yet on origin/main: merge-base(origin/main, HEAD)..HEAD
@@ -15,11 +15,9 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 step() { echo "bin/check: $1" >&2; }
 missing() { echo "bin/check: missing $1" >&2; exit 2; }
 usage() { echo "usage: bin/check [--ci AFTER BRANCH SINCE]" >&2; exit 2; }
-# Exit 2 unless every tool and checkout the steps need is here. lsof and ps: the DevPanel's real-process tests.
+# Exit 2 unless every tool and checkout the steps need is here.
 require() {
-    for tool in git node npm python3 lsof ps; do command -v "$tool" >/dev/null || missing "$tool"; done
-    # On macOS the Swift build test must run, not skip.
-    if [ "$(uname)" = Darwin ]; then command -v swiftc >/dev/null || missing swiftc; fi
+    for tool in git node npm python3; do command -v "$tool" >/dev/null || missing "$tool"; done
     [ -d vendor/ratchets/python ] || missing "vendor/ratchets (git submodule update --init)"
     [ -d node_modules ] || missing "node_modules (npm ci)"
 }
@@ -33,8 +31,6 @@ esac
 step lint; npm run -s lint
 step tests; npm test --silent
 step "python tests"; PYTHONPATH="tools:tools/tests:$PYTHONPATH" python3 -B -m unittest discover -s tools/tests -p '*_test.py'
-if [ "$(uname)" != Darwin ]; then step "devpanel: the Swift panel build test needs macOS and is skipped here"; fi
-step "devpanel tests"; devpanel/test.sh
 step "trailers (range $range)"; python3 -B -m ratchets.trailers lint --range "$range"
 step "py-types (range $range)"; python3 -B -m ratchets.py_types check --range "$range"
 step "py-quality (range $range)"; python3 -B -m ratchets.py_quality check --range "$range"

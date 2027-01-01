@@ -8,14 +8,14 @@ quality-language	js	areas=tools/js-quality/areas.tsv;baseline=tools/js-quality/b
 table-language	quality/quality-exceptions.tsv	TypeScript
 setting	design-rules	quality/design-rules.tsv
 setting	pyright-baseline	quality/python-types.tsv
-setting	python-roots	tools devpanel
-setting	python-test-markers	_test.py tools/tests/ devpanel/tests/
+setting	python-roots	tools
+setting	python-test-markers	_test.py tools/tests/
 setting	quality-baseline	quality/python-quality.tsv
 floor	quality/python-quality.tsv:python-files	10
 table-language	quality/python-quality.tsv	Python
 # The shell gate (ratchets.shell_gate): the tracked shell scripts, held to the limits in quality/shell-baseline.tsv.
 setting	shell-baseline	quality/shell-baseline.tsv
-floor	quality/shell-baseline.tsv:shell-scripts	3
+floor	quality/shell-baseline.tsv:shell-scripts	1
 # The concept duplication gate (ratchets.concept_gate): one concept written twice in the Python of python-roots or the TS of src and web.
 setting	concept-baseline	quality/concept-baseline.tsv
 floor	quality/concept-baseline.tsv:concept-files	10
@@ -27,6 +27,6 @@ table-language	quality/concept-baseline.tsv	TypeScript,Python
 setting	design-exemptions	quality/design-exemptions.tsv
 setting	design-baseline	quality/design-baseline.tsv
 table	quality/design-exemptions.tsv	trailers=Naming:suffix,abbreviation|Design:effect,state,import-io,mixed,optional-boolean,thread-local|Coupling:fanout,distance,layer,unplaced,dircycle,databag,datafanout;limited=yes
-floor	quality/design-baseline.tsv:python-files	20
+floor	quality/design-baseline.tsv:python-files	14
 table-language	quality/design-baseline.tsv	Python
 table-language	quality/design-exemptions.tsv	Python

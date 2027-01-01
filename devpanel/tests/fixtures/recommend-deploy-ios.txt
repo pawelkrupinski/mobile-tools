@@ -1,6 +1,0 @@
-▶ target base URL: https://filmowo.kinowo.net
-xcodebuild -project /repo/ios/Filmowo.xcodeproj -scheme Filmowo -configuration Debug -destination generic/platform=iOS -derivedDataPath /repo/ios/build/device -allowProvisioningUpdates DEVELOPMENT_TEAM=<team> COMPILER_INDEX_STORE_ENABLE=NO build
-xcrun devicectl device install app --device <udid-1> /repo/ios/build/device/Build/Products/Debug-iphoneos/Filmowo.app
-xcrun devicectl device process launch --device <udid-1> pl.filmowo.Filmowo
-xcrun devicectl device install app --device <udid-2> /repo/ios/build/device/Build/Products/Debug-iphoneos/Filmowo.app
-xcrun devicectl device process launch --device <udid-2> pl.filmowo.Filmowo

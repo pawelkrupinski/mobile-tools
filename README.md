@@ -8,7 +8,7 @@ signing, tagging and store-image tools.
   secret names.
 - It may use fleetkit's page, html and process helpers as a dependency. fleetkit never depends on it
   and holds no mobile code.
-- Code quality checks stay in the `ratchets` library.
+- Code quality checks stay in the `ratchets` library; the DevPanel app is `pawelkrupinski/devpanel`.
 
 ## The /mobile page and the release lane (`src/`, `web/`)
 
@@ -59,7 +59,6 @@ environment, for a signed build on a device.
 
 ## Checking
 
-`bin/check` runs everything: lint, the TypeScript, Python and DevPanel tests, and the ratchets
+`bin/check` runs everything: lint, the TypeScript and Python tests, and the ratchets
 library's gates. It needs `npm ci` and the `vendor/ratchets` submodule; a missing tool is exit 2.
-CI (`.github/workflows/ci.yml`) runs the same command on Linux, where only the DevPanel's Swift
-build test is skipped.
+CI (`.github/workflows/ci.yml`) runs the same command.

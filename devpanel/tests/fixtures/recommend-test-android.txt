@@ -1,1 +1,0 @@
-cd /repo/android && ./gradlew --no-daemon testDebugUnitTest
