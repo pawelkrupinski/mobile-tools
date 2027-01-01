@@ -1,0 +1,67 @@
+name: CI
+# bin/check on every push to main and pull request into main, over the commits since the last one THIS GATE PASSED on the
+# branch (ratchets.gate_base), so a run cancelled by a later push leaves its commits to the next run. A PR's own HEAD is
+# checked out (not GitHub's merge ref). workflow_dispatch: the same check for any branch; `since` overrides the base
+# (the first run on main, and the recovery when a force push dropped every passed commit).
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      since:
+        description: judge the commits after this one (default the last commit this gate passed)
+        required: false
+        default: ""
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: [ self-hosted, builder ]
+    permissions:
+      contents: read
+      actions: read # ratchets.gate_base reads this workflow's passed runs
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }} # the PR's own head, not the merge ref
+          fetch-depth: 0 # the ratchets read every commit of the range, and the fallback needs origin/main
+          submodules: true # vendor/ratchets, the ratchets library
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # fleetkit is a PRIVATE sibling (package.json: git+ssh) the job token cannot read: a read-only deploy key on it,
+      # the secret FLEETKIT_DEPLOY_KEY here, fetches it over ssh for npm ci only. The key file lives in RUNNER_TEMP and
+      # is removed on every exit. github.com's host key is VERIFIED against .github/github-known-hosts (GitHub's
+      # published keys, api.github.com/meta), never learnt on first use.
+      - name: npm ci
+        env:
+          FLEETKIT_DEPLOY_KEY: ${{ secrets.FLEETKIT_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FLEETKIT_DEPLOY_KEY}" ]; then
+            echo "::error::FLEETKIT_DEPLOY_KEY is not set: cannot fetch the private dependency fleetkit"; exit 2
+          fi
+          keydir="$(mktemp -d "${RUNNER_TEMP}/deploy-keys.XXXXXX")"
+          trap 'rm -rf "${keydir}"' EXIT
+          umask 077
+          printf '%s\n' "${FLEETKIT_DEPLOY_KEY}" > "${keydir}/fleetkit"
+          GIT_SSH_COMMAND="ssh -F /dev/null -i ${keydir}/fleetkit -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${GITHUB_WORKSPACE}/.github/github-known-hosts" npm ci
+      - name: bin/check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RATCHETS_RESULTS_DIR: ${{ runner.temp }}/ratchets-results
+          SINCE: ${{ inputs.since }}
+          AFTER: ${{ github.event.pull_request.head.sha || github.sha }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: bin/check --ci "$AFTER" "$BRANCH" "$SINCE"
+      - name: Ratchets results
+        # What the gates in bin/check judged, as one JSON for the ratchets web page; nothing is measured again.
+        if: always()
+        run: PYTHONPATH=vendor/ratchets/python python3 -B -m ratchets.results --out "${{ runner.temp }}/ratchets-results.json" --from-dir "${{ runner.temp }}/ratchets-results"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "ratchets-results-${{ github.sha }}", path: "${{ runner.temp }}/ratchets-results.json", retention-days: 30}
