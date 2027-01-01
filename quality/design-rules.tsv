@@ -1,3 +1,8 @@
 # THE DESIGN RULES of this package (ratchets design_check, over the library defaults): the only Python modules that may
 # touch the clock, processes, the environment, files or the network directly. Every other module receives them.
 adapter	py	tools/mobile_tools/live.py	clock process env files network
+# The host seams: each is the one leaf for its kind of IO.
+adapter	js	src/host/exec.ts	process env
+adapter	js	src/host/files.ts	files
+adapter	js	src/host/http.ts	network
+adapter	js	src/host/system.ts	clock env files process

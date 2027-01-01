@@ -3,6 +3,8 @@
 #   limit         each kind's limit: a key without a row stays at or below it
 #   cognitive / cyclomatic / inner-defs / parameters   <file>:<function>[#n]                 Complexity:
 #   method-lines <file>:<function>[#n], file-lines <file>                       Length:
+#   boolean-parameter <file>:<function>; swallowed-error / partial-call / string-id / default-boolean /
+#   magic-duration / suppress-warnings / loop-query / hand-json <file>          Design:
 #   copies <file>|<file>... (clone groups spanning exactly them), clone-tokens  Duplication:
 #   fanout <file>, distance <directory>, cycle <member>|<member>...                                                  Coupling:
 #   family <file>:<Root> and its family-clones / -concepts / -bypass / -over-limit / -drift smells (a consumer's extra rows):
@@ -23,6 +25,54 @@ limit	method-lines	50
 limit	file-lines	500
 limit	copies	0
 limit	clone-tokens	50
+limit	swallowed-error	0
+limit	partial-call	0
+limit	string-id	0
+limit	boolean-parameter	0
+limit	default-boolean	0
+limit	magic-duration	0
+limit	suppress-warnings	0
+limit	loop-query	0
+limit	hand-json	0
 limit	fanout	9
 limit	distance	0.2
 limit	cycle	0
+swallowed-error	src/host/exec.ts	2
+swallowed-error	src/host/files.ts	2
+swallowed-error	src/mobile-release/android.ts	2
+swallowed-error	src/mobile-release/release.ts	1
+swallowed-error	src/mobile/release-run.ts	1
+partial-call	src/app-stores/clients.ts	3
+partial-call	src/app-stores/network.ts	3
+partial-call	src/host/exec.ts	1
+partial-call	src/host/files.ts	1
+partial-call	src/mobile-release/android-signed.ts	2
+partial-call	src/mobile-release/android.ts	6
+partial-call	src/mobile-release/builds.ts	1
+partial-call	src/mobile-release/ios.ts	12
+partial-call	src/mobile-release/main.ts	3
+partial-call	src/mobile-release/notes.ts	1
+partial-call	src/mobile-release/release.ts	2
+partial-call	src/mobile/build.ts	1
+partial-call	src/mobile/page.ts	1
+partial-call	src/mobile/release-run.ts	1
+partial-call	src/mobile/stores.ts	3
+partial-call	web/mobile.ts	4
+string-id	src/app-stores/clients.ts	3
+string-id	src/config.ts	3
+string-id	src/mobile-release/android.ts	2
+string-id	src/mobile-release/ios.ts	12
+boolean-parameter	src/app-stores/vault.ts:explainUnlockFailure	1
+boolean-parameter	src/mobile-release/release.ts:buildChoices	1
+boolean-parameter	src/mobile-release/release.ts:lockHeld	1
+magic-duration	src/mobile-release/live-deps.ts	1
+magic-duration	src/mobile/repository.ts	1
+magic-duration	web/mobile.ts	1
+loop-query	src/app-stores/network.ts	1
+loop-query	src/host/files.ts	1
+loop-query	src/mobile-release/builds.ts	6
+loop-query	src/mobile-release/ios.ts	4
+loop-query	src/mobile-release/release.ts	4
+hand-json	src/app-stores/clients.ts	1
+hand-json	src/mobile/release-run.ts	1
+hand-json	web/mobile.ts	3

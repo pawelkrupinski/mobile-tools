@@ -3,7 +3,7 @@ setting	gate-workflow	ci.yml
 setting	main-branch	main
 setting	main-ref	origin/main
 setting	quality-exceptions	quality/quality-exceptions.tsv
-table	quality/quality-exceptions.tsv	trailers=Complexity:cognitive,cyclomatic,inner-defs,parameters|Length:method-lines,file-lines|Duplication:copies,clone-tokens|Coupling:fanout,distance,cycle;limited=yes
+table	quality/quality-exceptions.tsv	trailers=Complexity:cognitive,cyclomatic,inner-defs,parameters|Length:method-lines,file-lines|Duplication:copies,clone-tokens|Coupling:fanout,distance,cycle|Design:swallowed-error,partial-call,string-id,boolean-parameter,default-boolean,magic-duration,suppress-warnings,loop-query,hand-json;limited=yes
 quality-language	js	areas=tools/js-quality/areas.tsv;baseline=tools/js-quality/baseline.tsv
 table-language	quality/quality-exceptions.tsv	TypeScript
 setting	design-rules	quality/design-rules.tsv
@@ -28,5 +28,12 @@ setting	design-exemptions	quality/design-exemptions.tsv
 setting	design-baseline	quality/design-baseline.tsv
 table	quality/design-exemptions.tsv	trailers=Naming:suffix,abbreviation|Design:effect,state,import-io,mixed,optional-boolean,thread-local|Coupling:fanout,distance,layer,unplaced,dircycle,databag,datafanout;limited=yes
 floor	quality/design-baseline.tsv:python-files	14
-table-language	quality/design-baseline.tsv	Python
-table-language	quality/design-exemptions.tsv	Python
+table-language	quality/design-baseline.tsv	Python,TypeScript
+table-language	quality/design-exemptions.tsv	Python,TypeScript
+setting	design-languages	py js
+design-source	js:prefix	src
+design-source	js:prefix	web
+setting	design-introductions	quality/design-introductions.tsv
+table	quality/design-introductions.tsv	trailers=Design:scope;limited=yes
+table-language	quality/design-introductions.tsv	measurement
+floor	quality/design-baseline.tsv:js-files	30

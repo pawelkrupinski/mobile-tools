@@ -23,3 +23,11 @@ limit	unplaced	0
 limit	dircycle	0
 limit	databag	9
 limit	datafanout	15
+effect	src/mobile-release/android-signed.ts	1
+effect	src/mobile/release-run.ts	1
+effect	web/mobile.ts	1
+effect	web/mobile.ts:network	1
+state	web/mobile.ts	1
+mixed	src/mobile-release/main.ts:mobileShip	3
+mixed	src/mobile/release-run.ts:detachedProcessesOver.spawn	3
+optional-boolean	web/mobile.ts	1

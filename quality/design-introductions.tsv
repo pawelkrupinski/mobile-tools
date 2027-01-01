@@ -1,0 +1,4 @@
+# THE DESIGN INTRODUCTIONS (ratchets.design_scopes): a language the design rules newly read, its findings of that day frozen
+# once in quality/design-baseline.tsv (they only fall). Row: scope<TAB>prefix<TAB>date<TAB>why<TAB>rows.
+scope	src	2027-01-01	mobile-tools: the design rules first read its JS and TS here; the findings of that day are frozen, not fixed	4
+scope	web	2027-01-01	mobile-tools: the design rules first read its JS and TS here; the findings of that day are frozen, not fixed	4
