@@ -5,6 +5,7 @@ import os
 import plistlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,7 +15,7 @@ from support import CONFIGS, TESTS
 DEVPANEL = TESTS.parent
 
 
-@unittest.skipUnless(shutil.which("swiftc"), "swiftc not installed")
+@unittest.skipUnless(sys.platform == "darwin" and shutil.which("swiftc"), "needs macOS and swiftc: the panel is an AppKit app")
 class BuildTest(unittest.TestCase):
     def test_builds_self_tests_and_bakes_the_product_in(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
