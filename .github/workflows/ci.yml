@@ -33,23 +33,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      # fleetkit is a PRIVATE sibling (package.json: git+ssh) the job token cannot read: a read-only deploy key on it,
-      # the secret FLEETKIT_DEPLOY_KEY here, fetches it over ssh for npm ci only. The key file lives in RUNNER_TEMP and
-      # is removed on every exit. github.com's host key is VERIFIED against .github/github-known-hosts (GitHub's
-      # published keys, api.github.com/meta), never learnt on first use.
-      - name: npm ci
-        env:
-          FLEETKIT_DEPLOY_KEY: ${{ secrets.FLEETKIT_DEPLOY_KEY }}
-        run: |
-          set -euo pipefail
-          if [ -z "${FLEETKIT_DEPLOY_KEY}" ]; then
-            echo "::error::FLEETKIT_DEPLOY_KEY is not set: cannot fetch the private dependency fleetkit"; exit 2
-          fi
-          keydir="$(mktemp -d "${RUNNER_TEMP}/deploy-keys.XXXXXX")"
-          trap 'rm -rf "${keydir}"' EXIT
-          umask 077
-          printf '%s\n' "${FLEETKIT_DEPLOY_KEY}" > "${keydir}/fleetkit"
-          GIT_SSH_COMMAND="ssh -F /dev/null -i ${keydir}/fleetkit -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${GITHUB_WORKSPACE}/.github/github-known-hosts" npm ci
+      # fleetkit is a public repository (package.json: git+https), so npm ci needs no key.
+      - run: npm ci
       - name: bin/check
         env:
           GITHUB_TOKEN: ${{ github.token }}
