@@ -37,3 +37,8 @@ setting	design-introductions	quality/design-introductions.tsv
 table	quality/design-introductions.tsv	trailers=Design:scope;limited=yes
 table-language	quality/design-introductions.tsv	measurement
 floor	quality/design-baseline.tsv:js-files	30
+# THE SURVIVING-MUTANTS GATE (ratchets.mutants_gate) over StrykerJS's JSON report, run by .github/workflows/mutation.yml alone.
+setting	mutants-reports	reports/mutation/mutation.json
+setting	mutants-baseline	quality/mutants-baseline.tsv
+trailer	Mutation	admits a new or raised surviving-mutants row
+floor	quality/mutants-baseline.tsv:mutated-files	25

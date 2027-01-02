@@ -1,0 +1,63 @@
+name: Mutation of changed files
+# THE CHEAP PASS: after a push to main, mutation testing of only the production files changed since the last run of this workflow
+# that passed, reported in the job summary. A report, never a gate: survivors do not fail it, and nothing reads its conclusion
+# (mutation.yml, weekly, is the verdict). Runs one at a time; pushes landing meanwhile collapse into one pending run, whose range
+# covers them all. No `--incremental`: a reused verdict can be stale (mutation.yml says why), and Stryker would carry every other
+# file's old mutants into this report.
+on:
+  push:
+    branches: [ main ]
+    paths: [ "src/**/*.ts", "web/**/*.ts" ]
+  workflow_dispatch:
+    inputs:
+      since:
+        description: mutate the files changed after this commit (default the last run of this workflow that passed)
+        required: false
+        default: ""
+concurrency:
+  group: mutation-changed
+  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read # ratchets.gate_base reads this workflow's passed runs
+jobs:
+  mutation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          submodules: true # vendor/ratchets (gate_base)
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: The changed production files
+        id: changed
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SINCE: ${{ inputs.since }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -o pipefail # a range git cannot read fails the step; it must not read as "nothing changed"
+          if ! base=$(PYTHONPATH=vendor/ratchets/python python3 -B -m ratchets.gate_base --workflow mutation-changed.yml --after "$GITHUB_SHA" --branch "$GITHUB_REF_NAME" --since "$SINCE"); then
+            echo "::warning::no earlier passed run to start from: this push alone"
+            base=$BEFORE
+          fi
+          files=$(git diff --name-only --diff-filter=d "$base" "$GITHUB_SHA" -- ':(glob)src/**/*.ts' ':(glob)web/**/*.ts' | paste -sd, -)
+          echo "files=$files" >> "$GITHUB_OUTPUT"
+          echo "Mutating the files changed in ${base:0:9}..${GITHUB_SHA:0:9}: ${files:-none}" >> "$GITHUB_STEP_SUMMARY"
+      - run: npm ci
+        if: steps.changed.outputs.files != ''
+      - name: Mutate them
+        if: steps.changed.outputs.files != ''
+        env:
+          FILES: ${{ steps.changed.outputs.files }}
+        run: |
+          set -o pipefail
+          npx stryker run --mutate "$FILES" --reporters clear-text,progress-append-only,json | tee "$RUNNER_TEMP/stryker.log"
+      - name: Report
+        if: ${{ !cancelled() && steps.changed.outputs.files != '' && hashFiles('reports/mutation/mutation.json') != '' }}
+        # The survivors and the score table (the summary holds 1 MiB at most).
+        run: |
+          { echo '```'; sed -nE '/Survived\]|NoCoverage\]|File +\|/,$p' "$RUNNER_TEMP/stryker.log" | head -c 900000; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

@@ -20,6 +20,8 @@
     "fleetkit": "git+https://github.com/pawelkrupinski/fleetkit.git#v0.7.0"
   },
   "devDependencies": {
+    "@stryker-mutator/core": "10.2.0",
+    "@stryker-mutator/vitest-runner": "10.2.0",
     "@types/jsdom": "^30.0.0",
     "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",

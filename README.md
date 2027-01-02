@@ -63,3 +63,10 @@ environment, for a signed build on a device.
 `bin/check` runs everything: lint, the TypeScript and Python tests, and the ratchets
 library's gates. It needs `npm ci` and the `vendor/ratchets` submodule; a missing tool is exit 2.
 CI (`.github/workflows/ci.yml`) runs the same command.
+
+## Mutation testing
+
+StrykerJS over `src/` and `web/` (`stryker.config.json`; only log calls below ERROR are ignored). CI runs it, not the laptop:
+`mutation.yml` weekly and from scratch (the verdict, judged by `ratchets.mutants_gate` against `quality/mutants-baseline.tsv`),
+`mutation-changed.yml` after a push over the changed files (a report in the job summary). To try one file here:
+`npx stryker run --mutate src/<file>.ts`. A mutant only a subprocess test would catch shows as a survivor.

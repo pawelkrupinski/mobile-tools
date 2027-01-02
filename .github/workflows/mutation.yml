@@ -1,0 +1,71 @@
+name: Mutation (weekly full run)
+# THE FULL MUTATION RUN, the verdict (stryker.config.json: every operator; only log calls below ERROR are ignored). One job: the
+# whole `mutate` set is one shard (about 2,700 mutants, 11 laptop minutes), so no file can fall outside a shard.
+#
+# FROM SCRATCH, never `--incremental`: Stryker reuses a verdict while the test's own text and the mutant's text are unchanged, so a
+# changed helper, fixture, dependency or unmutated module can leave a stale Killed that hides a survivor.
+#
+# THE GATE. ratchets.mutants_gate judges the report against quality/mutants-baseline.tsv over the commits since the last run of
+# this workflow that passed (a rise needs the `Mutation:` trailer; an unrecorded fall is refused too). While no baseline is checked
+# in, nothing is judged. Every run uploads `mutants-baseline` as measured: commit that file to start the baseline or record a fall.
+on:
+  schedule:
+    - cron: "17 2 * * 0"
+  workflow_dispatch:
+    inputs:
+      since:
+        description: judge the baseline's history after this commit (default the last run of this workflow that passed)
+        required: false
+        default: ""
+concurrency:
+  group: mutation
+  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read # ratchets.gate_base reads this workflow's passed runs
+jobs:
+  mutation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      PYTHONPATH: vendor/ratchets/python
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the gate reads the baseline's history
+          submodules: true # vendor/ratchets, the ratchets library
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Mutate everything
+        run: npx stryker run
+      - name: Surviving-mutants gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SINCE: ${{ inputs.since }}
+        run: |
+          if [ ! -f quality/mutants-baseline.tsv ]; then
+            echo "NOT JUDGED: no quality/mutants-baseline.tsv yet; commit this run's mutants-baseline artifact." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          base=$(python3 -B -m ratchets.gate_base --workflow mutation.yml --after "$GITHUB_SHA" --branch "$GITHUB_REF_NAME" --since "$SINCE")
+          python3 -B -m ratchets.mutants_gate check --range "$base..$GITHUB_SHA"
+      - name: The baseline as measured
+        if: ${{ !cancelled() && hashFiles('reports/mutation/mutation.json') != '' }}
+        # `update` exits 1 when it records a rise (the gate above has judged it); 2 is "could not measure".
+        run: python3 -B -m ratchets.mutants_gate update || [ $? -eq 1 ]
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: mutants-baseline
+          path: quality/mutants-baseline.tsv
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: mutation-report
+          path: reports/mutation/mutation.json
+          if-no-files-found: error
+          retention-days: 30
