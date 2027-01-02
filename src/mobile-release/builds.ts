@@ -33,7 +33,8 @@ export async function bumpMain(deps: ReleaseDeps, git: Git, worktree: string, ve
   await refuseBumpOutsideApps(deps.project.appRoot, git, worktree);
   for (let attempt = 1; ; attempt++) {
     const sha = await git.run(["rev-parse", "HEAD"], worktree);
-    const push = await deps.run(["git", "push", "--quiet", RELEASE_REMOTE, "HEAD:refs/heads/main"], {
+    const argv = ["git", "push", "--quiet", RELEASE_REMOTE, "HEAD:refs/heads/main"];
+    const push = await deps.run(argv, {
       cwd: worktree,
       timeoutMs: 10 * MINUTE,
       env: { PREPUSH_SKIP: "ios" },
@@ -46,7 +47,7 @@ export async function bumpMain(deps: ReleaseDeps, git: Git, worktree: string, ve
       deps.log(`main bumped to ${version} at ${sha.slice(0, 9)} (pre-push iOS compile check skipped: the archive compiles it)`);
       return sha;
     }
-    if (attempt >= 3) throw new Error(describeFailure(["git", "push"], push));
+    if (attempt >= 3) throw new Error(describeFailure(argv, push));
     deps.log(`push raced another commit; rebasing (attempt ${attempt})`);
     await git.run(["fetch", "--quiet", RELEASE_REMOTE, "main"], worktree);
     await git.run(["rebase", "--quiet", `${RELEASE_REMOTE}/main`], worktree);
