@@ -3,7 +3,8 @@
  * adapter for files, so the deploy logic receives a reader and a watcher and a test passes its own.
  */
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, open, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { copyFile, link, mkdir, mkdtemp, open, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { errorCode, messageOf } from "./failures.js";
 
@@ -28,7 +29,8 @@ export interface WorkFiles {
   copy(from: string, to: string): Promise<void>;
   /** Removes `path`; a file already gone is no failure. */
   remove(path: string): Promise<void>;
-  /** Creates `path` holding `text` unless it exists already: whether it was created. Any other failure rejects. */
+  /** Creates `path` holding `text` unless it exists already: whether it was created. The file appears with its whole
+   * text in one step, so nobody reads it half made. Any other failure rejects. */
   createExclusive(path: string, text: string): Promise<boolean>;
   openLog(path: string): Promise<LogFile>;
   /** Creates `path` (and parents) readable by the owner alone. */
@@ -84,14 +86,18 @@ export const nodeFiles: WorkFiles = {
       if (errorCode(error) !== "ENOENT") throw error;
     }),
   createExclusive: async (path, text) => {
+    // Written beside the name, then linked to it: `link` fails on an existing name, and never shows an empty file.
+    const draft = `${path}.${randomUUID()}`;
     try {
-      const file = await open(path, "wx");
-      await file.writeFile(text);
-      await file.close();
+      await writeFile(draft, text, { flag: "wx" });
+      await link(draft, path);
       return true;
     } catch (error) {
       if (errorCode(error) === "EEXIST") return false;
       throw error;
+    } finally {
+      // Said, never thrown: a lock already linked must not read as not taken.
+      await rm(draft, { force: true }).catch((error: unknown) => console.warn(`could not remove ${draft}: ${messageOf(error)}`));
     }
   },
   ensurePrivateDir: async (path) => {

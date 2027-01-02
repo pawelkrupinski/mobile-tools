@@ -102,4 +102,52 @@ describe("promoteAndroid", () => {
     await expect(promoteAndroid(play, { version: "2.0.10", versionCode: CODE, notes: () => "x".repeat(501) }, () => {})).rejects.toThrow(/limit is 500/);
     expect(play.writes().some((call) => call.method === "PUT")).toBe(false);
   });
+
+  describe("when the reply to the commit is lost", () => {
+    const released = { track: "production", releases: [{ name: "2.0.10", status: "completed", versionCodes: [String(CODE)] }] };
+    const before = { track: "production", releases: [{ name: "2.0.9", status: "completed", versionCodes: ["1790075578"] }] };
+    const dropped = () => { throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNRESET" } }); };
+    const unavailable = () => { throw new HttpError("https://play/x:commit", 503, "backend error"); };
+    const promote = (play: FakePlay, log: string[] = []) =>
+      promoteAndroid(play, { version: "2.0.10", versionCode: CODE, notes: notesFrom(new Map()) }, (line) => log.push(line));
+    const commits = (play: FakePlay) => play.calls.filter((call) => call.path.includes(":commit")).length;
+
+    it.each([["a dropped connection", dropped], ["a 503", unavailable]])("carries on after %s when production shows the version", async (_, lose) => {
+      const play = new FakePlay({ ...routes(released), "POST /edits/edit-1:commit": lose });
+      const log: string[] = [];
+      await promote(play, log);
+      expect(log.join("\n")).toMatch(/reply to the commit was lost.*carrying on/);
+      expect(log.join("\n")).toContain("whether 2.0.10 was sent for review is unknown");
+      expect(log.join("\n")).not.toContain("committed production");
+      expect(commits(play)).toBe(1);
+    });
+
+    it("fails as unknown, never a second commit, when production does not show it", async () => {
+      const play = new FakePlay({ ...routes(before), "POST /edits/edit-1:commit": dropped });
+      await expect(promote(play)).rejects.toThrow(/reply to the commit was lost.*unknown: look in the Play Console before releasing again/);
+      expect(commits(play)).toBe(1);
+    });
+
+    it("fails as unknown when production cannot be read either", async () => {
+      const play = new FakePlay({ ...routes(null), "POST /edits/edit-1:commit": dropped, "GET /edits/edit-2/tracks/production": dropped });
+      await expect(promote(play)).rejects.toThrow(/reply to the commit was lost.*could not be read.*unknown: look in the Play Console/);
+    });
+
+    it("leaves a 4xx the plain refusal it is", async () => {
+      const play = new FakePlay({ ...routes(released), "POST /edits/edit-1:commit": () => { throw new HttpError("https://play/x:commit", 403, "forbidden"); } });
+      await expect(promote(play)).rejects.toThrow(/^HTTP 403/);
+    });
+
+    it("still says to send it by hand when the reply lost was to the commit held back from review", async () => {
+      const play = new FakePlay({
+        ...routes(released),
+        "POST /edits/edit-1:commit": () => { throw new HttpError("https://play/x:commit", 400, "set changesNotSentForReview to true"); },
+        "POST /edits/edit-1:commit?changesNotSentForReview=true": dropped,
+      });
+      const log: string[] = [];
+      await promote(play, log);
+      expect(log.join("\n")).toContain("NOT SENT FOR REVIEW");
+      expect(commits(play)).toBe(2);
+    });
+  });
 });

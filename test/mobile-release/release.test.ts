@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { processAlive, type CommandOptions, type CommandResult, type Executor } from "../../src/host/exec.js";
 import { nodeFiles } from "../../src/host/files.js";
-import { buildChoices, buildFailureMessage, lockHeld } from "../../src/mobile-release/release.js";
+import { buildChoices, buildFailureMessage, lockState } from "../../src/mobile-release/release.js";
 import { fetchFailed } from "../mobile/errors.js";
 import { TempRepo } from "../mobile/repo.js";
 import { FakeAsc, FakePlay, fakeVault, fixture, fixtureJson, noSleep, signingFilesIn } from "./fakes.js";
@@ -116,19 +116,20 @@ const options = { dryRun: false, force: false, notes: notesFrom(new Map()), over
 
 describe("the decisions a release makes before it builds", () => {
   it("takes over a lock whose holder is gone or unreadable, never a live one", () => {
-    expect(lockHeld(4242, true)).toBe(true);
-    expect(lockHeld(4242, false)).toBe(false);
-    expect(lockHeld(0, true)).toBe(false);
+    expect(lockState(4242, () => true)).toBe("held");
+    expect(lockState(4242, () => false)).toBe("stale");
+    expect(lockState(0, () => true)).toBe("stale");
+    expect(lockState(Number.NaN, () => true)).toBe("stale");
   });
 
   it("resumes an upload from this very commit, never after a bump, and builds only the store asked for", () => {
     const tags = new Map([["mobile-ios-2.0.10", "abc"], ["mobile-android-2.0.10", "other"]]);
-    expect(buildChoices({ tags }, "2.0.10", "abc", false)).toEqual({
+    expect(buildChoices({ tags }, "2.0.10", "abc", "unchanged")).toEqual({
       ios: { included: true, resumable: true },
       android: { included: true, resumable: false },
     });
-    expect(buildChoices({ tags }, "2.0.10", "abc", true).ios.resumable).toBe(false);
-    expect(buildChoices({ tags }, "2.0.10", "abc", false, "android")).toEqual({
+    expect(buildChoices({ tags }, "2.0.10", "abc", "bumped").ios.resumable).toBe(false);
+    expect(buildChoices({ tags }, "2.0.10", "abc", "unchanged", "android")).toEqual({
       ios: { included: false, resumable: true },
       android: { included: true, resumable: false },
     });

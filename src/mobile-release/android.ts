@@ -7,7 +7,7 @@
  * onto ITSELF and reported BUILD SUCCESSFUL. Either way the proof is the same -- read production
  * back in a fresh edit, never trust the exit status.
  */
-import { HttpError, messageOf } from "../host/failures.js";
+import { HttpError, mayHaveApplied, messageOf } from "../host/failures.js";
 import type { PlayApi, PlayTrack } from "../app-stores/clients.js";
 import type { PlayEditId } from "../ids.js";
 import { listingLanguages, playEditId, playTrack, playTracks } from "../app-stores/wire.js";
@@ -82,27 +82,54 @@ export interface AndroidPromotion {
 /** Play's word for a commit it will not send for review on its own (an earlier update stands rejected, 2026-11-11). */
 const NOT_SENT_FOR_REVIEW = /changesNotSentForReview/;
 
-/**
- * Commit the edit; true when Play sent it for review. While an earlier update stands rejected Play refuses an automatic
- * send (HTTP 400 naming changesNotSentForReview): the edit is committed without it, and its review is sent by hand.
- */
-async function commitEdit(play: PlayApi, editId: PlayEditId, token: string): Promise<boolean> {
+/** What a commit left: Play answered it (sent for review, or held back), or the reply was lost and it may be live. */
+type Commit =
+  | { readonly reply: "received"; readonly review: "sent" | "held" }
+  | { readonly reply: "lost"; readonly review: "held" | "unknown"; readonly cause: string };
+
+/** One commit request. A refusal throws; a lost reply is returned, never retried: Play may have applied it. */
+async function sendCommit(play: PlayApi, path: string, token: string, review: "sent" | "held"): Promise<Commit> {
   try {
-    await play.send("POST", `/edits/${editId}:commit`, token);
-    return true;
+    await play.send("POST", path, token);
+    return { reply: "received", review };
   } catch (error) {
-    if (!(error instanceof HttpError && error.status === 400 && NOT_SENT_FOR_REVIEW.test(error.message))) throw error;
-    await play.send("POST", `/edits/${editId}:commit?changesNotSentForReview=true`, token);
-    return false;
+    if (!mayHaveApplied(error)) throw error;
+    return { reply: "lost", review: review === "held" ? "held" : "unknown", cause: messageOf(error) };
   }
 }
+
+/**
+ * Commit the edit. While an earlier update stands rejected Play refuses an automatic send (HTTP 400 naming
+ * changesNotSentForReview): the edit is committed without it, and its review is sent by hand.
+ */
+async function commitEdit(play: PlayApi, editId: PlayEditId, token: string): Promise<Commit> {
+  try {
+    return await sendCommit(play, `/edits/${editId}:commit`, token, "sent");
+  } catch (error) {
+    if (!(error instanceof HttpError && error.status === 400 && NOT_SENT_FOR_REVIEW.test(error.message))) throw error;
+    return sendCommit(play, `/edits/${editId}:commit?changesNotSentForReview=true`, token, "held");
+  }
+}
+
+/** Production as a fresh edit reads it; a failed read says what that leaves unknown. */
+async function readProduction(play: PlayApi, promotion: AndroidPromotion, commit: Commit): Promise<PlayTrack> {
+  try {
+    return await inEdit(play, async (readId, fresh) => playTrack(await play.get(`/edits/${readId}/tracks/production`, fresh)));
+  } catch (error) {
+    const known = commit.reply === "received" ? "Play accepted the commit" : `the reply to the commit was lost (${commit.cause})`;
+    throw new Error(`${known}, but production could not be read: ${messageOf(error)}. ${lookFirst(promotion)}`);
+  }
+}
+
+const lookFirst = (promotion: AndroidPromotion): string =>
+  `Whether ${promotion.version} / ${promotion.versionCode} is released is unknown: look in the Play Console before releasing again.`;
 
 /** Promote `versionCode` from internal to production, fully rolled out, then prove it landed. */
 export async function promoteAndroid(play: PlayApi, promotion: AndroidPromotion, log: (line: string) => void): Promise<void> {
   const code = String(promotion.versionCode);
   const token = await play.token();
   const editId = playEditId(await play.send("POST", "/edits", token));
-  let sentForReview = true;
+  let commit: Commit;
   try {
     const internal = playTrack(await play.get(`/edits/${editId}/tracks/internal`, token));
     if (!(internal.releases ?? []).some((release) => (release.versionCodes ?? []).includes(code))) {
@@ -116,20 +143,36 @@ export async function promoteAndroid(play: PlayApi, promotion: AndroidPromotion,
       track: "production",
       releases: [{ name: promotion.version, versionCodes: [code], status: "completed", releaseNotes }],
     });
-    sentForReview = await commitEdit(play, editId, token);
+    commit = await commitEdit(play, editId, token);
   } catch (error) {
     // Uncommitted, the edit changed nothing live; drop it so it does not linger.
     await discardEdit(play, editId, token);
     throw error;
   }
-  log(`committed production ${promotion.version} / ${code}`);
-  if (!sentForReview) {
-    log(`NOT SENT FOR REVIEW: Play holds back automatic review while an earlier update stands rejected. Send ${promotion.version} `
-      + "for review by hand: Play Console -> Publishing overview -> Send changes for review.");
-  }
+  if (commit.reply === "received") log(`committed production ${promotion.version} / ${code}`);
+  await proveReleased(play, promotion, commit, log);
+}
 
-  const production = await inEdit(play, async (readId, fresh) => playTrack(await play.get(`/edits/${readId}/tracks/production`, fresh)));
+/** Production must show the build: after an answered commit as proof, after a lost reply as the only answer there is. */
+async function proveReleased(play: PlayApi, promotion: AndroidPromotion, commit: Commit, log: (line: string) => void): Promise<void> {
+  const code = String(promotion.versionCode);
+  const production = await readProduction(play, promotion, commit);
   const live = (production.releases ?? []).find((release) => release.status === "completed" && (release.versionCodes ?? []).includes(code));
-  if (!live) throw new Error(`production does not show ${promotion.version} / ${code} after the commit: ${JSON.stringify(production.releases ?? [])}`);
+  if (!live) {
+    const shows = `production does not show ${promotion.version} / ${code} after the commit: ${JSON.stringify(production.releases ?? [])}`;
+    throw new Error(commit.reply === "received" ? shows : `the reply to the commit was lost (${commit.cause}) and ${shows}. ${lookFirst(promotion)}`);
+  }
+  if (commit.reply === "lost") log(`the reply to the commit was lost (${commit.cause}), but production shows it: carrying on`);
+  reportReview(commit.review, promotion.version, log);
   log(`production reads ${live.name} / ${code} completed`);
+}
+
+/** What is left to do by hand about the review, if anything. */
+function reportReview(review: Commit["review"], version: string, log: (line: string) => void): void {
+  const byHand = "Play Console -> Publishing overview -> Send changes for review";
+  if (review === "held") {
+    log(`NOT SENT FOR REVIEW: Play holds back automatic review while an earlier update stands rejected. Send ${version} `
+      + `for review by hand: ${byHand}.`);
+  }
+  if (review === "unknown") log(`whether ${version} was sent for review is unknown: check ${byHand}.`);
 }

@@ -37,6 +37,3 @@ limit	hand-json	0
 limit	fanout	9
 limit	distance	0.2
 limit	cycle	0
-boolean-parameter	src/app-stores/vault.ts:explainUnlockFailure	1
-boolean-parameter	src/mobile-release/release.ts:buildChoices	1
-boolean-parameter	src/mobile-release/release.ts:lockHeld	1

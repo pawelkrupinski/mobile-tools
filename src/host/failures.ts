@@ -9,6 +9,12 @@ export class HttpError extends Error {
   }
 }
 
+/** Whether a write that failed with `error` may have been applied all the same: anything but the server refusing it
+ * (a dropped connection, a timeout, a 5xx, an answer nobody can read). Unknown is never "it did not happen". */
+export function mayHaveApplied(error: unknown): boolean {
+  return !(error instanceof HttpError && error.status < 500);
+}
+
 /** What a finished command left: structurally a `CommandResult`. */
 export interface FailedCommand {
   readonly code: number | null;

@@ -14,9 +14,9 @@
  * a version that has not gone live; replacing it would throw away an approval, so that is a
  * decision for a person, not for this script.
  */
-import { HttpError } from "../host/failures.js";
+import { HttpError, mayHaveApplied, messageOf } from "../host/failures.js";
 import type { AscApi, Sleep } from "../app-stores/clients.js";
-import type { AscAppId, AscBuildId, AscVersionId } from "../ids.js";
+import type { AscAppId, AscBuildId, AscSubmissionId, AscVersionId } from "../ids.js";
 import { ascDocument, ascIncluded, ascList, relatedIds, type AscResource } from "../app-stores/wire.js";
 import { field, isObject, textField, type JsonObject } from "../host/json.js";
 import type { Notes } from "./notes.js";
@@ -233,12 +233,12 @@ async function editableAppInfoLocalizations(asc: AscApi, appId: AscAppId): Promi
 }
 
 /**
- * Submit `versionId` for review, reusing a draft review submission if one exists -- a draft left by
+ * The review submission holding `versionId`, not yet sent: a draft is reused if one exists -- a draft left by
  * a failed attempt cannot be deleted (DELETE 403s), only filled and submitted.
  */
-async function submit(asc: AscApi, appId: AscAppId, versionId: AscVersionId, pace: Pace): Promise<string> {
+async function draftSubmission(asc: AscApi, appId: AscAppId, versionId: AscVersionId, pace: Pace): Promise<AscSubmissionId> {
   const drafts = ascList(await asc.get(`/v1/reviewSubmissions?filter[app]=${appId}&filter[platform]=IOS&filter[state]=READY_FOR_REVIEW`));
-  let submissionId = drafts[0]?.id;
+  let submissionId: AscSubmissionId | undefined = drafts[0]?.id;
   if (submissionId) pace.log(`reusing draft review submission ${submissionId}`);
   else {
     const created = ascDocument(await asc.send("POST", "/v1/reviewSubmissions", {
@@ -266,8 +266,25 @@ async function submit(asc: AscApi, appId: AscAppId, versionId: AscVersionId, pac
       throw error;
     }
   }
-  await asc.send("PATCH", `/v1/reviewSubmissions/${submissionId}`, { data: { type: "reviewSubmissions", id: submissionId, attributes: { submitted: true } } });
   return submissionId;
+}
+
+/**
+ * Send the submission for review. When the reply is lost Apple may have it all the same, so the version is read:
+ * in review (or approved) is sent; anything else is unknown, not refused. Never sent twice.
+ */
+async function sendForReview(asc: AscApi, submissionId: AscSubmissionId, versionId: AscVersionId, pace: Pace): Promise<void> {
+  try {
+    await asc.send("PATCH", `/v1/reviewSubmissions/${submissionId}`, { data: { type: "reviewSubmissions", id: submissionId, attributes: { submitted: true } } });
+  } catch (error) {
+    if (!mayHaveApplied(error)) throw error;
+    const lost = `the reply to submitting review submission ${submissionId} was lost (${messageOf(error)})`;
+    const state = await stateOf(asc, versionId).catch((readError: unknown) => `unreadable: ${messageOf(readError)}`);
+    if (!IN_REVIEW.has(state) && !APPROVED.has(state)) {
+      throw new Error(`${lost}; the version reads "${state}". Whether it was submitted is unknown: look in App Store Connect before releasing again.`);
+    }
+    pace.log(`${lost}, but the version is ${state}: carrying on`);
+  }
 }
 
 export interface IosSubmission {
@@ -302,7 +319,10 @@ export async function submitIos(asc: AscApi, release: IosSubmission, pace: Pace)
   pace.log(`build attached to ${release.version}`);
   await fillWhatsNew(asc, versionId, release.notes, release.overwriteNotes, pace);
   await syncPrivacyPolicyUrls(asc, { id: release.appId, urls: release.privacyPolicyUrls }, pace);
-  const submissionId = await submit(asc, release.appId, versionId, pace);
-  pace.log(`submitted for review (submission ${submissionId}); version is ${await stateOf(asc, versionId)}`);
+  const submissionId = await draftSubmission(asc, release.appId, versionId, pace);
+  await sendForReview(asc, submissionId, versionId, pace);
+  // It is submitted by now: a failed read of its state must not report the release as failed.
+  const state = await stateOf(asc, versionId).catch((error: unknown) => `unreadable (${messageOf(error)})`);
+  pace.log(`submitted for review (submission ${submissionId}); version is ${state}`);
   return submissionId;
 }

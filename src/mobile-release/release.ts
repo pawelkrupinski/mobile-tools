@@ -108,35 +108,57 @@ export async function release(given: ReleaseDeps, options: ReleaseOptions): Prom
 }
 
 /** The release worktree of `version`; its lock and logs sit beside it. */
-const releasePath = (deps: ReleaseDeps, version: string): string => join(deps.workDir, `${deps.project.slug}-mobile-release-${version}`);
+const releasePath = (deps: Pick<ReleaseDeps, "project" | "workDir">, version: string): string => join(deps.workDir, `${deps.project.slug}-mobile-release-${version}`);
+
+/** What taking the release lock works through. */
+export type LockDeps = Pick<ReleaseDeps, "project" | "workDir" | "files" | "processes">;
 
 /**
  * ONE RELEASE OF A VERSION AT A TIME. Each run of a version works in the same worktree, and starts by
  * removing whatever is there -- without this, a second run deleted the first one's worktree in the
  * middle of its Gradle or Xcode build. A lock left by a run that died (its process gone) is taken over.
  */
-async function lockVersion(deps: ReleaseDeps, version: string): Promise<string> {
+export async function lockVersion(deps: LockDeps, version: string): Promise<string> {
   const { files, processes } = deps;
   const lock = `${releasePath(deps, version)}.lock`;
   await files.ensureDir(deps.workDir);
   for (let attempt = 0; attempt < 2; attempt++) {
     if (await files.createExclusive(lock, String(processes.pid))) return lock;
-    const holder = Number((await files.readText(lock).catch(goneAsEmpty)).trim());
-    if (lockHeld(holder, processes.alive(holder))) throw new Error(`a release of ${version} is already running (pid ${holder}); its lock is ${lock}`);
-    await files.remove(lock);
+    const found = await files.readText(lock).catch(goneAsNull);
+    if (found === null) continue;
+    const holder = Number(found.trim());
+    if (lockState(holder, (pid) => processes.alive(pid)) === "held") throw new Error(`a release of ${version} is already running (pid ${holder}); its lock is ${lock}`);
+    await removeStaleLock(deps, lock, found);
   }
   throw new Error(`could not take the release lock ${lock}`);
 }
 
-/** A lock gone between finding it and reading it names no holder. One that cannot be read may name a live one, so that throws. */
-function goneAsEmpty(error: unknown): string {
-  if (errorCode(error) === "ENOENT") return "";
+/**
+ * Removes `lock` only while it still reads `found`: another run may have taken it over since, and its lock is live.
+ * Only the holder of `<lock>.takeover` removes a stale lock, so it cannot change between that read and the removal.
+ * A takeover file left by a run that died in that moment is never taken over itself: it is removed by hand.
+ */
+async function removeStaleLock({ files, processes }: LockDeps, lock: string, found: string): Promise<void> {
+  const takeover = `${lock}.takeover`;
+  if (!(await files.createExclusive(takeover, String(processes.pid)))) {
+    throw new Error(`another run is taking over the release lock ${lock}; if no release is running, remove ${takeover}`);
+  }
+  try {
+    if ((await files.readText(lock).catch(goneAsNull)) === found) await files.remove(lock);
+  } finally {
+    await files.remove(takeover);
+  }
+}
+
+/** A lock gone between finding it and reading it is free to take. One that cannot be read may name a live holder, so that throws. */
+function goneAsNull(error: unknown): null {
+  if (errorCode(error) === "ENOENT") return null;
   throw error;
 }
 
-/** Whether the lock's holder (the pid it names, 0 when unreadable) is a live run; otherwise the lock is stale and taken over. */
-export function lockHeld(holder: number, alive: boolean): boolean {
-  return holder > 0 && alive;
+/** Whether the lock's holder (the pid it names, 0 or NaN when it names none) is a live run; otherwise the lock is stale. */
+export function lockState(holder: number, alive: (pid: number) => boolean): "held" | "stale" {
+  return holder > 0 && alive(holder) ? "held" : "stale";
 }
 
 /** Which of the two builds this run does, and which an already-uploaded build from this very commit lets it skip. */
@@ -144,6 +166,9 @@ export interface BuildChoice {
   readonly included: boolean;
   readonly resumable: boolean;
 }
+
+/** Whether this run moved main to the version: a bump made a new commit, which no earlier upload was built from. */
+export type MainBump = "bumped" | "unchanged";
 
 /**
  * A build already uploaded for this version from this very commit is reused, not rebuilt: that is how a run that
@@ -153,12 +178,12 @@ export function buildChoices(
   inspection: Pick<Inspection, "tags">,
   version: string,
   releaseSha: string,
-  bumped: boolean,
+  main: MainBump,
   only?: Platform,
 ): Record<Platform, BuildChoice> {
   const choice = (platform: Platform): BuildChoice => ({
     included: only === undefined || only === platform,
-    resumable: !bumped && inspection.tags.get(tagName(platform, version)) === releaseSha,
+    resumable: main === "unchanged" && inspection.tags.get(tagName(platform, version)) === releaseSha,
   });
   return { ios: choice("ios"), android: choice("android") };
 }
@@ -182,7 +207,7 @@ async function releaseVersion(deps: ReleaseDeps, options: ReleaseOptions, inspec
   let releaseSha = inspection.mainSha;
   if (plan.decision.bump) releaseSha = await bumpMain(deps, git, worktree, version);
 
-  const choices = buildChoices(inspection, version, releaseSha, plan.decision.bump, options.only);
+  const choices = buildChoices(inspection, version, releaseSha, plan.decision.bump ? "bumped" : "unchanged", options.only);
   const [ios, android] = await Promise.allSettled([
     (async () => {
       if (!choices.ios.included) return null;

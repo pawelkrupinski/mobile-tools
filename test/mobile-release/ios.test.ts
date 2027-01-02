@@ -172,6 +172,50 @@ describe("submitIos", () => {
     expect(asc.writes().some((call) => call.path === "/v1/reviewSubmissions/sub-draft")).toBe(false);
   });
 
+  describe("when the reply to sending it for review is lost", () => {
+    const routes = (versionState: unknown, send: () => unknown) => ({
+      [`GET /v1/builds/${BUILD}`]: validBuild,
+      [`GET ${VERSIONS}`]: ascVersions(["draft", "2.0.10", "PREPARE_FOR_SUBMISSION", "2026-09-25"]),
+      "PATCH /v1/appStoreVersions/draft/relationships/build": null,
+      "GET /v1/appStoreVersions/draft/appStoreVersionLocalizations": { data: [] },
+      [`GET ${APP_INFOS}`]: liveAppInfos,
+      [`GET ${DRAFTS}`]: { data: [{ id: "sub" }] },
+      "GET /v1/reviewSubmissions/sub/items?include=appStoreVersion": { data: [{ id: "i", relationships: { appStoreVersion: { data: { id: "draft" } } } }] },
+      "PATCH /v1/reviewSubmissions/sub": send,
+      "GET /v1/appStoreVersions/draft": versionState,
+    });
+    const state = (appStoreState: string) => ({ data: { id: "draft", attributes: { appStoreState } } });
+    const dropped = () => { throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNRESET" } }); };
+    const submit = (asc: FakeAsc, lines: string[] = []) =>
+      submitIos(asc, { version: "2.0.10", buildId: BUILD, notes: notesFrom(new Map()), overwriteNotes: false }, { ...pace, log: (line) => lines.push(line) });
+    const sends = (asc: FakeAsc) => asc.calls.filter((call) => call.path === "/v1/reviewSubmissions/sub").length;
+
+    it("carries on when the version is in review", async () => {
+      const asc = new FakeAsc(routes(state("WAITING_FOR_REVIEW"), dropped));
+      const lines: string[] = [];
+      expect(await submit(asc, lines)).toBe("sub");
+      expect(lines.join("\n")).toMatch(/reply to submitting.*was lost.*carrying on/);
+    });
+
+    it("fails as unknown, never sending twice, when it does not read in review", async () => {
+      const asc = new FakeAsc(routes(state("READY_FOR_REVIEW"), () => { throw new HttpError("/v1/reviewSubmissions/sub", 502, "bad gateway"); }));
+      await expect(submit(asc)).rejects.toThrow(/was lost.*unknown: look in App Store Connect before releasing again/);
+      expect(sends(asc)).toBe(1);
+    });
+
+    it("leaves a 4xx the plain refusal it is", async () => {
+      const asc = new FakeAsc(routes(state("WAITING_FOR_REVIEW"), () => { throw new HttpError("/v1/reviewSubmissions/sub", 422, "no"); }));
+      await expect(submit(asc)).rejects.toThrow(/^HTTP 422/);
+    });
+
+    it("reports a submission Apple answered as submitted, though its state cannot be read after", async () => {
+      const asc = new FakeAsc(routes(dropped, () => null));
+      const lines: string[] = [];
+      expect(await submit(asc, lines)).toBe("sub");
+      expect(lines.at(-1)).toContain("version is unreadable");
+    });
+  });
+
   it("stops on a build Apple rejected", async () => {
     const asc = new FakeAsc({ [`GET /v1/builds/${BUILD}`]: { data: { attributes: { processingState: "INVALID" } } } });
     await expect(submitIos(asc, { version: "2.0.10", buildId: BUILD, notes: notesFrom(new Map()), overwriteNotes: false }, pace)).rejects.toThrow(/INVALID/);

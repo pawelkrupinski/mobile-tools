@@ -12,4 +12,5 @@ export type AscIssuerId = Id<"App Store Connect issuer">;
 export type AscAppId = Id<"App Store Connect app">;
 export type AscBuildId = Id<"App Store Connect build">;
 export type AscVersionId = Id<"App Store Connect version">;
+export type AscSubmissionId = Id<"App Store Connect review submission">;
 export type PlayEditId = Id<"Play edit">;
