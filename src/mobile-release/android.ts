@@ -24,16 +24,19 @@ export interface AndroidState {
   readonly versionCodes: readonly number[];
 }
 
+/** Play leaves the list out of a track with no release, and out of a release with no build. */
+const releasesOf = (track: PlayTrack | undefined) => track?.releases ?? [];
+const codesOf = (release: ReturnType<typeof releasesOf>[number]) => release.versionCodes ?? [];
+
 export function androidStateFrom(tracks: readonly PlayTrack[]): AndroidState {
-  const names = (predicate: (track: PlayTrack) => boolean) =>
-    tracks.filter(predicate).flatMap((track) => (track.releases ?? []).map((release) => release.name ?? "")).filter(Boolean);
-  const released = names((track) => track.track === "production");
+  const names = (of: readonly PlayTrack[]) => of.flatMap((track) => releasesOf(track).map((release) => release.name ?? "")).filter(Boolean);
+  const released = names(tracks.filter((track) => track.track === "production"));
   return {
     tracks,
     released,
     // Only version-shaped names: the alpha track still holds a release called "Initial".
-    unreleased: names((track) => track.track !== "production").filter((name) => isVersion(name) && !released.includes(name)),
-    versionCodes: tracks.flatMap((track) => (track.releases ?? []).flatMap((release) => (release.versionCodes ?? []).map(Number))),
+    unreleased: names(tracks).filter((name) => isVersion(name) && !released.includes(name)),
+    versionCodes: tracks.flatMap((track) => releasesOf(track).flatMap((release) => codesOf(release).map(Number))),
   };
 }
 
@@ -69,7 +72,7 @@ export function nextVersionCode(state: AndroidState, nowSeconds: number): number
 /** The internal-track release a resumed run can promote instead of rebuilding: same name, newest code. */
 export function internalBuildFor(state: AndroidState, version: string): number | null {
   const internal = state.tracks.find((track) => track.track === "internal");
-  const codes = (internal?.releases ?? []).filter((release) => release.name === version).flatMap((release) => (release.versionCodes ?? []).map(Number));
+  const codes = releasesOf(internal).filter((release) => release.name === version).flatMap((release) => codesOf(release).map(Number));
   return codes.length ? Math.max(...codes) : null;
 }
 
@@ -132,7 +135,7 @@ export async function promoteAndroid(play: PlayApi, promotion: AndroidPromotion,
   let commit: Commit;
   try {
     const internal = playTrack(await play.get(`/edits/${editId}/tracks/internal`, token));
-    if (!(internal.releases ?? []).some((release) => (release.versionCodes ?? []).includes(code))) {
+    if (!releasesOf(internal).some((release) => codesOf(release).includes(code))) {
       throw new Error(`version code ${code} is not on the internal track -- the upload did not land`);
     }
     const languages = listingLanguages(await play.get(`/edits/${editId}/listings`, token));
@@ -157,9 +160,9 @@ export async function promoteAndroid(play: PlayApi, promotion: AndroidPromotion,
 async function proveReleased(play: PlayApi, promotion: AndroidPromotion, commit: Commit, log: (line: string) => void): Promise<void> {
   const code = String(promotion.versionCode);
   const production = await readProduction(play, promotion, commit);
-  const live = (production.releases ?? []).find((release) => release.status === "completed" && (release.versionCodes ?? []).includes(code));
+  const live = releasesOf(production).find((release) => release.status === "completed" && codesOf(release).includes(code));
   if (!live) {
-    const shows = `production does not show ${promotion.version} / ${code} after the commit: ${JSON.stringify(production.releases ?? [])}`;
+    const shows = `production does not show ${promotion.version} / ${code} after the commit: ${JSON.stringify(releasesOf(production))}`;
     throw new Error(commit.reply === "received" ? shows : `the reply to the commit was lost (${commit.cause}) and ${shows}. ${lookFirst(promotion)}`);
   }
   if (commit.reply === "lost") log(`the reply to the commit was lost (${commit.cause}), but production shows it: carrying on`);
