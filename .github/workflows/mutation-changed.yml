@@ -55,9 +55,14 @@ jobs:
           FILES: ${{ steps.changed.outputs.files }}
         run: |
           set -o pipefail
-          npx stryker run --mutate "$FILES" --reporters clear-text,progress-append-only,json | tee "$RUNNER_TEMP/stryker.log"
+          # --allowEmpty: a changed file no test imports is a finding (NoCoverage), not a failed run; the weekly run stays strict.
+          npx stryker run --allowEmpty --mutate "$FILES" --reporters clear-text,progress-append-only,json | tee "$RUNNER_TEMP/stryker.log"
       - name: Report
-        if: ${{ !cancelled() && steps.changed.outputs.files != '' && hashFiles('reports/mutation/mutation.json') != '' }}
+        if: ${{ !cancelled() && steps.changed.outputs.files != '' }}
         # The survivors and the score table (the summary holds 1 MiB at most).
         run: |
+          if [ ! -f reports/mutation/mutation.json ]; then
+            echo "**Nothing was tested**: no test imports the changed files, they hold nothing to mutate, or the run above failed." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           { echo '```'; sed -nE '/Survived\]|NoCoverage\]|File +\|/,$p' "$RUNNER_TEMP/stryker.log" | head -c 900000; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
