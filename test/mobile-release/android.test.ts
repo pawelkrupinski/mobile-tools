@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { PlayTrack } from "../../src/app-stores/clients.js";
 import { androidStateFrom, internalBuildFor, nextVersionCode, promoteAndroid } from "../../src/mobile-release/android.js";
 import { HttpError } from "../../src/host/failures.js";
@@ -86,6 +86,15 @@ describe("promoteAndroid", () => {
     await promoteAndroid(play, { version: "2.0.10", versionCode: CODE, notes: notesFrom(new Map()) }, (line) => log.push(line));
     expect(play.writes().map((call) => `${call.method} ${call.path}`)).toContain("POST /edits/edit-1:commit?changesNotSentForReview=true");
     expect(log.join("\n")).toMatch(/NOT SENT FOR REVIEW.*Play Console/);
+  });
+
+  it("keeps the failure it hit, and says so, when the edit cannot be dropped either", async () => {
+    const warnings: string[] = [];
+    const spy = vi.spyOn(console, "warn").mockImplementation((line: string) => void warnings.push(line));
+    const play = new FakePlay({ ...routes(null), "DELETE /edits/edit-1": () => { throw new Error("socket hang up"); } });
+    await expect(promoteAndroid(play, { version: "2.0.10", versionCode: 42, notes: notesFrom(new Map()) }, () => {})).rejects.toThrow(/not on the internal track/);
+    spy.mockRestore();
+    expect(warnings).toEqual([expect.stringMatching(/edit-1.*socket hang up/)]);
   });
 
   it("refuses notes longer than Play allows, before touching production", async () => {

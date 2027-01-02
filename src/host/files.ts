@@ -5,14 +5,12 @@
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, open, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { errorCode, messageOf } from "./failures.js";
 
 /** Every file directly in `dir` ending in `suffix`, by name, untrimmed. */
 export async function readTextFilesEnding(dir: string, suffix: string): Promise<Map<string, string>> {
-  const texts = new Map<string, string>();
-  for (const name of await readdir(dir)) {
-    if (name.endsWith(suffix)) texts.set(name, await readFile(join(dir, name), "utf8"));
-  }
-  return texts;
+  const names = (await readdir(dir)).filter((name) => name.endsWith(suffix));
+  return new Map(await Promise.all(names.map((name) => readFile(join(dir, name), "utf8").then((text) => [name, text] as const))));
 }
 
 /** An append-only log file held open: ONE handle, so lines land in the order they are appended. */
@@ -45,7 +43,7 @@ export interface WorkFiles {
 
 /** The files one detached run keeps in its state directory (read and written synchronously, between polls). */
 export interface RunFiles {
-  /** The text of `path`, or null when it cannot be read. */
+  /** The text of `path`, or null when it cannot be read (said, unless there is no such file). */
   readTextOrNull(path: string): string | null;
   writeText(path: string, text: string): void;
   ensureDir(path: string): void;
@@ -61,7 +59,8 @@ export const nodeRunFiles: RunFiles = {
   readTextOrNull: (path) => {
     try {
       return readFileSync(path, "utf8");
-    } catch {
+    } catch (error) {
+      if (errorCode(error) !== "ENOENT") console.warn(`could not read ${path}: ${messageOf(error)}`);
       return null;
     }
   },
@@ -80,7 +79,10 @@ export const nodeFiles: WorkFiles = {
   exists: (path) => existsSync(path),
   readText: (path) => readFile(path, "utf8"),
   copy: (from, to) => copyFile(from, to),
-  remove: (path) => unlink(path).catch(() => {}),
+  remove: (path) =>
+    unlink(path).catch((error: unknown) => {
+      if (errorCode(error) !== "ENOENT") throw error;
+    }),
   createExclusive: async (path, text) => {
     try {
       const file = await open(path, "wx");
@@ -88,7 +90,7 @@ export const nodeFiles: WorkFiles = {
       await file.close();
       return true;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+      if (errorCode(error) === "EEXIST") return false;
       throw error;
     }
   },

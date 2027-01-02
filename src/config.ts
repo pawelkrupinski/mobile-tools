@@ -6,24 +6,26 @@
  * the bump commit `Release mobile <version>`. Those are the package, not configuration.
  */
 
+import type { BundleId, VaultKeyName } from "./ids.js";
+
 /** The vault key each credential is stored under. */
 export interface SecretNames {
-  readonly ascKeyId: string;
-  readonly ascIssuerId: string;
+  readonly ascKeyId: VaultKeyName;
+  readonly ascIssuerId: VaultKeyName;
   /** The App Store Connect `.p8` key's text. */
-  readonly ascKey: string;
-  readonly playServiceAccount: string;
+  readonly ascKey: VaultKeyName;
+  readonly playServiceAccount: VaultKeyName;
   /** The Android upload keystore, base64. */
-  readonly keystore: string;
-  readonly storePassword: string;
-  readonly keyAlias: string;
-  readonly keyPassword: string;
+  readonly keystore: VaultKeyName;
+  readonly storePassword: VaultKeyName;
+  readonly keyAlias: VaultKeyName;
+  readonly keyPassword: VaultKeyName;
 }
 
 export interface IosApp {
   /** App Store Connect's numeric app id; absent, it is looked up by `bundleId`. */
   readonly id?: string;
-  readonly bundleId: string;
+  readonly bundleId: BundleId;
   /** Each App Store locale's privacy-policy link, set on every release; empty: left alone. */
   readonly privacyPolicyUrls: Readonly<Record<string, string>>;
 }

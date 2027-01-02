@@ -279,6 +279,14 @@ describe("release", () => {
     expect(log).toBe(GRADLE_OUTPUT.map((line) => `${line}\n`).join(""));
   });
 
+  it("says a build log could not be written, and releases all the same", async () => {
+    const d = deps([], []);
+    const full = { ...nodeFiles, openLog: async () => ({ append: () => Promise.reject(new Error("ENOSPC: disk full")), close: async () => {} }) };
+    await release({ ...d, files: full }, options);
+    expect(d.lines).toContain(`[android] could not write ${join(dir, "kinowo-mobile-release-2.0.10-logs", "android.log")}: ENOSPC: disk full`);
+    expect(d.lines.at(-1)).toBe(`released 2.0.10 to both stores from ${BUMP_SHA.slice(0, 9)}`);
+  });
+
   it("rides out a network blip while waiting for Apple to process the upload", async () => {
     const d = deps([], []);
     const build = fixtureJson("asc-build.json");
@@ -327,6 +335,48 @@ describe("release", () => {
     await expect(release(d, options)).rejects.toThrow(/a release of 2.0.10 is already running/);
     expect(events.some((event) => event.includes("worktree"))).toBe(false);
     expect(readFileSync(join(dir, "kinowo-mobile-release-2.0.10.lock"), "utf8")).toBe(String(process.pid));
+  });
+
+  // An unreadable lock says nothing about its holder: taking it over could run one version twice at once.
+  it("refuses, leaving the lock alone, when the lock cannot be read", async () => {
+    const events: string[] = [];
+    const removed: string[] = [];
+    const d = deps(events, []);
+    const lock = join(dir, "kinowo-mobile-release-2.0.10.lock");
+    writeFileSync(lock, String(process.pid));
+    const unreadable = { ...nodeFiles, readText: () => Promise.reject(Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" })), remove: async (path: string) => void removed.push(path) };
+    await expect(release({ ...d, files: unreadable }, options)).rejects.toThrow("EACCES");
+    expect(removed).toEqual([]);
+    expect(events.some((event) => event.includes("worktree"))).toBe(false);
+  });
+
+  it("takes over a lock that went away between finding it and reading it", async () => {
+    const d = deps([], []);
+    let taken = 0;
+    const vanishing = {
+      ...nodeFiles,
+      createExclusive: async (path: string, text: string) => ++taken > 1 && nodeFiles.createExclusive(path, text),
+      readText: (path: string) => (path.endsWith(".lock") ? nodeFiles.readText(join(dir, "gone")) : nodeFiles.readText(path)),
+    };
+    await release({ ...d, files: vanishing }, options);
+    expect(d.lines.at(-1)).toBe(`released 2.0.10 to both stores from ${BUMP_SHA.slice(0, 9)}`);
+  });
+
+  it("reports a release that went out as released, saying its lock could not be removed", async () => {
+    const d = deps([], []);
+    const stuck = { ...nodeFiles, remove: () => Promise.reject(new Error("EPERM: operation not permitted")) };
+    await release({ ...d, files: stuck }, options);
+    expect(d.lines).toContain(`released 2.0.10 to both stores from ${BUMP_SHA.slice(0, 9)}`);
+    expect(d.lines.at(-1)).toBe(`could not remove the release lock ${join(dir, "kinowo-mobile-release-2.0.10.lock")}: EPERM: operation not permitted`);
+  });
+
+  // "No version list" is no answer: read as an empty one it said nothing was ever released.
+  it("stops before anything is built when App Store Connect answers without a version list", async () => {
+    const events: string[] = [];
+    const d = deps(events, []);
+    const listless = new FakeAsc({ ...d.asc.routes, [`GET /v1/apps/${APP}/appStoreVersions?filter[platform]=IOS&limit=50`]: { errors: [] } });
+    await expect(release({ ...d, asc: listless }, options)).rejects.toThrow("App Store Connect answered without a list");
+    expect(events.some((event) => event.includes("worktree"))).toBe(false);
   });
 
   it("takes over the lock of a release whose process died, and lets it go when done", async () => {

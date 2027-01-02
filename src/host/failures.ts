@@ -23,3 +23,11 @@ export function describeFailure(argv: readonly string[], result: FailedCommand):
   const message = (result.stderr || result.stdout).trim().split("\n").slice(-3).join(" ");
   return `${argv[0]} exited ${result.code ?? "abnormally"}${message ? `: ${message}` : ""}`;
 }
+
+/** What a thrown value says. */
+export const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** The system or network code a thrown value carries (`ENOENT`, `ECONNRESET`), "" when it carries none. */
+export function errorCode(error: unknown): string {
+  return typeof error === "object" && error !== null && "code" in error && typeof error.code === "string" ? error.code : "";
+}

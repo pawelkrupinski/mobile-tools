@@ -338,3 +338,19 @@ describe("secrets handed to the release script", () => {
   });
 
 });
+
+describe("which version is the newest, and which failure means no app", () => {
+  it("goes by createdDate whatever order Apple answers in", async () => {
+    const dated = (versionString: string, appStoreState: string, createdDate: string) => ({ attributes: { versionString, appStoreState, createdDate } });
+    const oldestFirst = [dated("1.0", "REPLACED_WITH_NEW_VERSION", "2026-01-01"), dated("1.1", "READY_FOR_SALE", "2026-02-01"), dated("1.2", "WAITING_FOR_REVIEW", "2026-03-01")];
+    for (const data of [oldestFirst, [...oldestFirst].reverse(), [oldestFirst[1], oldestFirst[2], oldestFirst[0]]]) {
+      expect(await iosReleaseState(async () => ({ data }), noSleep)).toMatchObject({ liveVersion: "1.1", pending: { version: "1.2" } });
+    }
+  });
+
+  it("reads only a 404 as Google Play having no such app", async () => {
+    const failing = (status: number) => androidReleaseState({ token: async () => "t", get: async () => null, send: async () => { throw new HttpError("https://play.example/edits", status, ""); } }, noSleep);
+    expect(await failing(404)).toMatchObject({ unavailable: true });
+    expect(await failing(403)).not.toHaveProperty("unavailable");
+  });
+});

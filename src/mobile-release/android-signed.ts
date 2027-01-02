@@ -4,21 +4,12 @@
  * uses. The keystore and Play key live in a fresh temp dir for the length of the command only. A
  * locked vault asks for Touch ID (once) instead of failing, so the DevPanel's deploy button works too.
  */
-import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { nodeFiles } from "../host/files.js";
-import { systemEnvironment } from "../host/system.js";
-import { createCommandRunner } from "../host/exec.js";
+import { createCommandRunner, runOnTerminal } from "../host/exec.js";
+import { messageOf } from "../host/failures.js";
 import { unlockingWhenLocked, vaultSecrets } from "../app-stores/vault.js";
-import { runSigned, type SignedRun, type SigningProject } from "./signing.js";
-
-/** Interactive: the child shares this terminal, and runs for as long as it takes (no timeout). */
-const inheritTerminal: SignedRun = (argv, env) =>
-  new Promise((resolve, reject) => {
-    const child = spawn(argv[0] as string, argv.slice(1), { stdio: "inherit", env: { ...systemEnvironment(), ...env } });
-    child.on("error", reject);
-    child.on("exit", (code, signal) => resolve(code ?? (signal ? 128 : 1)));
-  });
+import { runSigned, type SigningProject } from "./signing.js";
 
 /** `scripts/android-signed <command...>` for `project`; sets this process's exit code to the command's. */
 export async function androidSigned(project: SigningProject, given: readonly string[]): Promise<void> {
@@ -29,9 +20,9 @@ export async function androidSigned(project: SigningProject, given: readonly str
   const argv = given[0] === "--" ? given.slice(1) : given;
   try {
     const secrets = unlockingWhenLocked(vaultSecrets(createCommandRunner().run, project.vault.namespace));
-    process.exitCode = await runSigned({ project, secrets, files: nodeFiles }, argv, inheritTerminal, tmpdir());
+    process.exitCode = await runSigned({ project, secrets, files: nodeFiles }, argv, runOnTerminal, tmpdir());
   } catch (error) {
-    console.error(`✗ ${(error as Error).message}`);
+    console.error(`✗ ${messageOf(error)}`);
     process.exitCode = 1;
   }
 }

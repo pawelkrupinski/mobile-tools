@@ -16,6 +16,9 @@
  */
 import { HttpError } from "../host/failures.js";
 import type { AscApi, Sleep } from "../app-stores/clients.js";
+import type { AscAppId, AscBuildId, AscVersionId } from "../ids.js";
+import { ascDocument, ascIncluded, ascList, relatedIds, type AscResource } from "../app-stores/wire.js";
+import { field, isObject, textField, type JsonObject } from "../host/json.js";
 import type { Notes } from "./notes.js";
 
 export const EDITABLE = new Set(["PREPARE_FOR_SUBMISSION", "READY_FOR_REVIEW", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED", "INVALID_BINARY"]);
@@ -38,21 +41,17 @@ export interface IosState {
   readonly pending: IosVersionRecord | null;
 }
 
-interface JsonApiList {
-  readonly data?: readonly { readonly id: string; readonly attributes?: Record<string, unknown>; readonly relationships?: Record<string, { data?: { id: string } | null }> }[];
-}
-
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 
 export function iosStateFrom(json: unknown): IosState {
-  const records = ((json as JsonApiList).data ?? [])
+  const records = ascList(json)
     .map((item) => ({
       id: item.id,
-      versionString: text(item.attributes?.["versionString"]),
+      versionString: text(item.attributes["versionString"]),
       // appStoreState is deprecated in favour of appVersionState, but they agree on every state
       // this lane branches on; read either so the rename cannot silently blank it.
-      state: text(item.attributes?.["appStoreState"]) || text(item.attributes?.["appVersionState"]),
-      createdDate: text(item.attributes?.["createdDate"]),
+      state: text(item.attributes["appStoreState"]) || text(item.attributes["appVersionState"]),
+      createdDate: text(item.attributes["createdDate"]),
     }))
     .sort((a, b) => (a.createdDate < b.createdDate ? 1 : a.createdDate > b.createdDate ? -1 : 0));
   const pending = records.find((record) => EDITABLE.has(record.state) || IN_REVIEW.has(record.state) || APPROVED.has(record.state)) ?? null;
@@ -60,7 +59,7 @@ export function iosStateFrom(json: unknown): IosState {
   return { records, released, pending };
 }
 
-export async function inspectIos(asc: AscApi, appId: string): Promise<IosState> {
+export async function inspectIos(asc: AscApi, appId: AscAppId): Promise<IosState> {
   return iosStateFrom(await asc.get(`/v1/apps/${appId}/appStoreVersions?filter[platform]=IOS&limit=50`));
 }
 
@@ -88,7 +87,7 @@ export function describeIosPlan(plan: IosVersionPlan, version: string): string {
 }
 
 /** The build id altool reports: the Delivery UUID IS the App Store Connect build id. */
-export function deliveryUuid(uploadLog: string): string | null {
+export function deliveryUuid(uploadLog: string): AscBuildId | null {
   return /Delivery UUID:\s*([0-9a-f-]{36})/i.exec(uploadLog)?.[1] ?? null;
 }
 
@@ -110,7 +109,7 @@ async function poll<T>(pace: Pace, what: string, intervalMs: number, attempts: n
  * Wait until Apple has processed `buildId` into a VALID build. It is not in /v1/builds AT ALL until
  * processing starts, which has taken from one to ten minutes -- a 404 is "not yet", not a failure.
  */
-export async function waitForBuild(asc: AscApi, buildId: string, pace: Pace): Promise<void> {
+export async function waitForBuild(asc: AscApi, buildId: AscBuildId, pace: Pace): Promise<void> {
   await poll(pace, `build ${buildId} to finish processing`, 30_000, 61, async () => {
     const attributes = await listedBuild(asc, buildId);
     if (attributes === null) {
@@ -129,10 +128,10 @@ export async function waitForBuild(asc: AscApi, buildId: string, pace: Pace): Pr
 }
 
 /** The build's attributes; null while it is not listed (a 404: Apple has not started processing it). */
-async function listedBuild(asc: AscApi, buildId: string): Promise<Record<string, unknown> | null> {
+async function listedBuild(asc: AscApi, buildId: AscBuildId): Promise<JsonObject | null> {
   try {
-    const build = (await asc.get(`/v1/builds/${buildId}`)) as { data?: { attributes?: Record<string, unknown> } };
-    return build.data?.attributes ?? {};
+    const attributes = field(field(await asc.get(`/v1/builds/${buildId}`), "data"), "attributes");
+    return isObject(attributes) ? attributes : {};
   } catch (error) {
     if (error instanceof HttpError && error.status === 404) return null;
     throw error;
@@ -140,24 +139,24 @@ async function listedBuild(asc: AscApi, buildId: string): Promise<Record<string,
 }
 
 /** The newest usable (processed, unexpired) build already uploaded for `version`, for a resumed run. */
-export async function existingBuild(asc: AscApi, appId: string, version: string): Promise<string | null> {
-  const builds = (await asc.get(
+export async function existingBuild(asc: AscApi, appId: AscAppId, version: string): Promise<AscBuildId | null> {
+  const builds = ascList(await asc.get(
     `/v1/builds?filter[app]=${appId}&filter[preReleaseVersion.version]=${encodeURIComponent(version)}&sort=-uploadedDate&limit=10`,
-  )) as JsonApiList;
-  const usable = (builds.data ?? []).find((build) => build.attributes?.["expired"] !== true && !["FAILED", "INVALID"].includes(text(build.attributes?.["processingState"])));
+  ));
+  const usable = builds.find((build) => build.attributes["expired"] !== true && !["FAILED", "INVALID"].includes(text(build.attributes["processingState"])));
   return usable?.id ?? null;
 }
 
-async function stateOf(asc: AscApi, versionId: string): Promise<string> {
-  const record = (await asc.get(`/v1/appStoreVersions/${versionId}`)) as { data?: unknown };
-  return iosStateFrom({ data: [record.data] }).records[0]?.state ?? "";
+async function stateOf(asc: AscApi, versionId: AscVersionId): Promise<string> {
+  const record = await asc.get(`/v1/appStoreVersions/${versionId}`);
+  return iosStateFrom({ data: [field(record, "data")] }).records[0]?.state ?? "";
 }
 
 const OPEN_REVIEW_STATES = "WAITING_FOR_REVIEW,IN_REVIEW";
 
-async function cancelReview(asc: AscApi, appId: string, record: IosVersionRecord, pace: Pace): Promise<void> {
-  const submissions = (await asc.get(`/v1/reviewSubmissions?filter[app]=${appId}&filter[platform]=IOS&filter[state]=${OPEN_REVIEW_STATES}`)) as JsonApiList;
-  for (const submission of submissions.data ?? []) {
+async function cancelReview(asc: AscApi, appId: AscAppId, record: IosVersionRecord, pace: Pace): Promise<void> {
+  const submissions = ascList(await asc.get(`/v1/reviewSubmissions?filter[app]=${appId}&filter[platform]=IOS&filter[state]=${OPEN_REVIEW_STATES}`));
+  for (const submission of submissions) {
     pace.log(`cancelling review submission ${submission.id}`);
     await asc.send("PATCH", `/v1/reviewSubmissions/${submission.id}`, { data: { type: "reviewSubmissions", id: submission.id, attributes: { canceled: true } } });
   }
@@ -166,18 +165,18 @@ async function cancelReview(asc: AscApi, appId: string, record: IosVersionRecord
   });
 }
 
-async function versionRecordFor(asc: AscApi, plan: IosVersionPlan, release: IosSubmission, pace: Pace): Promise<string> {
+async function versionRecordFor(asc: AscApi, plan: IosVersionPlan, release: IosSubmission, pace: Pace): Promise<AscVersionId> {
   const { version, appId } = release;
   if (plan.kind === "create") {
-    const created = (await asc.send("POST", "/v1/appStoreVersions", {
+    const created = ascDocument(await asc.send("POST", "/v1/appStoreVersions", {
       data: {
         type: "appStoreVersions",
         attributes: { platform: "IOS", versionString: version },
         relationships: { app: { data: { type: "apps", id: appId } } },
       },
-    })) as { data: { id: string } };
-    pace.log(`created App Store version ${version} (${created.data.id})`);
-    return created.data.id;
+    }));
+    pace.log(`created App Store version ${version} (${created.id})`);
+    return created.id;
   }
   const { record } = plan;
   if (plan.cancelReview) await cancelReview(asc, appId, record, pace);
@@ -189,11 +188,11 @@ async function versionRecordFor(asc: AscApi, plan: IosVersionPlan, release: IosS
 }
 
 /** Fill every locale's whatsNew that is empty; an explicit --notes-dir overwrites. */
-async function fillWhatsNew(asc: AscApi, versionId: string, notes: Notes, overwrite: boolean, pace: Pace): Promise<void> {
-  const localizations = (await asc.get(`/v1/appStoreVersions/${versionId}/appStoreVersionLocalizations`)) as JsonApiList;
-  for (const localization of localizations.data ?? []) {
-    const locale = text(localization.attributes?.["locale"]);
-    if (!overwrite && text(localization.attributes?.["whatsNew"]).trim()) continue;
+async function fillWhatsNew(asc: AscApi, versionId: AscVersionId, notes: Notes, overwrite: boolean, pace: Pace): Promise<void> {
+  const localizations = ascList(await asc.get(`/v1/appStoreVersions/${versionId}/appStoreVersionLocalizations`));
+  for (const localization of localizations) {
+    const locale = text(localization.attributes["locale"]);
+    if (!overwrite && text(localization.attributes["whatsNew"]).trim()) continue;
     await asc.send("PATCH", `/v1/appStoreVersionLocalizations/${localization.id}`, {
       data: { type: "appStoreVersionLocalizations", id: localization.id, attributes: { whatsNew: notes(locale) } },
     });
@@ -201,16 +200,12 @@ async function fillWhatsNew(asc: AscApi, versionId: string, notes: Notes, overwr
   }
 }
 
-interface JsonApiDocument extends JsonApiList {
-  readonly included?: readonly { readonly id: string; readonly attributes?: Record<string, unknown> }[];
-}
-
 /**
  * Set each locale's privacy-policy URL to the product's (`IosApp.privacyPolicyUrls`). Only the app info a new version
  * opened can change -- Apple locks the live one (READY_FOR_DISTRIBUTION), and a PATCH to it is
  * silently ignored -- so this runs after the version record exists and before it is submitted.
  */
-export async function syncPrivacyPolicyUrls(asc: AscApi, app: { readonly id: string; readonly urls: Readonly<Record<string, string>> }, pace: Pace): Promise<void> {
+export async function syncPrivacyPolicyUrls(asc: AscApi, app: { readonly id: AscAppId; readonly urls: Readonly<Record<string, string>> }, pace: Pace): Promise<void> {
   if (!Object.keys(app.urls).length) return;
   const localizations = await editableAppInfoLocalizations(asc, app.id);
   if (!localizations) {
@@ -218,9 +213,9 @@ export async function syncPrivacyPolicyUrls(asc: AscApi, app: { readonly id: str
     return;
   }
   for (const localization of localizations) {
-    const locale = text(localization.attributes?.["locale"]);
+    const locale = text(localization.attributes["locale"]);
     const url = app.urls[locale];
-    if (!url || text(localization.attributes?.["privacyPolicyUrl"]) === url) continue;
+    if (!url || text(localization.attributes["privacyPolicyUrl"]) === url) continue;
     await asc.send("PATCH", `/v1/appInfoLocalizations/${localization.id}`, {
       data: { type: "appInfoLocalizations", id: localization.id, attributes: { privacyPolicyUrl: url } },
     });
@@ -229,32 +224,30 @@ export async function syncPrivacyPolicyUrls(asc: AscApi, app: { readonly id: str
 }
 
 /** The localizations of the app info that can still change (see above); null when there is none. */
-async function editableAppInfoLocalizations(asc: AscApi, appId: string): Promise<NonNullable<JsonApiDocument["included"]> | null> {
-  const infos = (await asc.get(`/v1/apps/${appId}/appInfos?include=appInfoLocalizations`)) as JsonApiDocument;
-  const editable = (infos.data ?? []).find((info) => EDITABLE.has(text(info.attributes?.["state"]) || text(info.attributes?.["appStoreState"])));
+async function editableAppInfoLocalizations(asc: AscApi, appId: AscAppId): Promise<AscResource[] | null> {
+  const infos = await asc.get(`/v1/apps/${appId}/appInfos?include=appInfoLocalizations`);
+  const editable = ascList(infos).find((info) => EDITABLE.has(text(info.attributes["state"]) || text(info.attributes["appStoreState"])));
   if (!editable) return null;
-  // A to-many relationship: `data` is a list here, not the single reference JsonApiList types it as.
-  const refs: unknown = editable.relationships?.["appInfoLocalizations"]?.data;
-  const ids = new Set(Array.isArray(refs) ? refs.map((ref: { id: string }) => ref.id) : []);
-  return (infos.included ?? []).filter((item) => ids.has(item.id));
+  const ids = new Set(relatedIds(editable, "appInfoLocalizations"));
+  return ascIncluded(infos).filter((item) => ids.has(item.id));
 }
 
 /**
  * Submit `versionId` for review, reusing a draft review submission if one exists -- a draft left by
  * a failed attempt cannot be deleted (DELETE 403s), only filled and submitted.
  */
-async function submit(asc: AscApi, appId: string, versionId: string, pace: Pace): Promise<string> {
-  const drafts = (await asc.get(`/v1/reviewSubmissions?filter[app]=${appId}&filter[platform]=IOS&filter[state]=READY_FOR_REVIEW`)) as JsonApiList;
-  let submissionId = drafts.data?.[0]?.id;
+async function submit(asc: AscApi, appId: AscAppId, versionId: AscVersionId, pace: Pace): Promise<string> {
+  const drafts = ascList(await asc.get(`/v1/reviewSubmissions?filter[app]=${appId}&filter[platform]=IOS&filter[state]=READY_FOR_REVIEW`));
+  let submissionId = drafts[0]?.id;
   if (submissionId) pace.log(`reusing draft review submission ${submissionId}`);
   else {
-    const created = (await asc.send("POST", "/v1/reviewSubmissions", {
+    const created = ascDocument(await asc.send("POST", "/v1/reviewSubmissions", {
       data: { type: "reviewSubmissions", attributes: { platform: "IOS" }, relationships: { app: { data: { type: "apps", id: appId } } } },
-    })) as { data: { id: string } };
-    submissionId = created.data.id;
+    }));
+    submissionId = created.id;
   }
-  const items = (await asc.get(`/v1/reviewSubmissions/${submissionId}/items?include=appStoreVersion`)) as JsonApiList;
-  const alreadyIn = (items.data ?? []).some((item) => item.relationships?.["appStoreVersion"]?.data?.id === versionId);
+  const items = ascList(await asc.get(`/v1/reviewSubmissions/${submissionId}/items?include=appStoreVersion`));
+  const alreadyIn = items.some((item) => relatedIds(item, "appStoreVersion").includes(versionId));
   if (!alreadyIn) {
     try {
       await asc.send("POST", "/v1/reviewSubmissionItems", {
@@ -278,10 +271,10 @@ async function submit(asc: AscApi, appId: string, versionId: string, pace: Pace)
 }
 
 export interface IosSubmission {
-  readonly appId: string;
+  readonly appId: AscAppId;
   readonly privacyPolicyUrls: Readonly<Record<string, string>>;
   readonly version: string;
-  readonly buildId: string;
+  readonly buildId: AscBuildId;
   readonly notes: Notes;
   /** --notes-dir was given: replace whatsNew even where a locale already has one. */
   readonly overwriteNotes: boolean;
@@ -298,8 +291,8 @@ export async function submitIos(asc: AscApi, release: IosSubmission, pace: Pace)
   // the records as they are, not as they were before the archive.
   const plan = planIosVersion(await inspectIos(asc, release.appId), release.version);
   if (plan.kind === "reuse" && plan.cancelReview && plan.record.versionString === release.version) {
-    const attached = (await asc.get(`/v1/appStoreVersions/${plan.record.id}/build`)) as { data?: { id?: string } | null };
-    if (attached.data?.id === release.buildId) {
+    const attached = await asc.get(`/v1/appStoreVersions/${plan.record.id}/build`);
+    if (textField(field(attached, "data"), "id") === release.buildId) {
       pace.log(`${release.version} is already ${plan.record.state} with build ${release.buildId}; leaving it`);
       return null;
     }

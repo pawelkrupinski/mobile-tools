@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { errorCode, messageOf } from "./failures.js";
 import { systemEnvironment } from "./system.js";
 
 export interface CommandResult {
@@ -29,7 +30,7 @@ export function processAlive(pid: number): boolean {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
+    return errorCode(error) === "EPERM";
   }
 }
 
@@ -73,13 +74,20 @@ function lineSplitter(onLine: (line: string) => void) {
   };
 }
 
+/** SIGKILLs the process group `group`: whether there was one to kill. A refusal other than "no such group" is said. */
+function killGroup(group: number): boolean {
+  try {
+    process.kill(-group, "SIGKILL");
+    return true;
+  } catch (error) {
+    if (errorCode(error) !== "ESRCH") console.warn(`could not kill process group ${group}: ${messageOf(error)}`);
+    return false;
+  }
+}
+
 /** SIGKILL everything a child started: its process group, or the child itself once the group is gone. */
 function killProcessGroup(child: ChildProcess): void {
-  try {
-    if (child.pid) process.kill(-child.pid, "SIGKILL");
-  } catch {
-    child.kill("SIGKILL");
-  }
+  if (child.pid && !killGroup(child.pid)) child.kill("SIGKILL");
 }
 
 /**
@@ -156,19 +164,38 @@ export function createCommandRunner(): CommandRunner {
     run: spawnWith(running),
     killRunning: () => {
       let killed = 0;
-      for (const group of running) {
-        try {
-          process.kill(-group, "SIGKILL");
-          killed++;
-        } catch {
-          // already gone
-        }
-      }
+      for (const group of running) if (killGroup(group)) killed++;
       running.clear();
       return killed;
     },
   };
 }
+
+/** Starts `argv` in a session of its own, which outlives this process, its stdout and stderr on the descriptor `out`; returns its pid. */
+export function spawnDetached(argv: readonly string[], options: { readonly cwd: string; readonly env: Readonly<Record<string, string>>; readonly out: number }): number {
+  const [command, ...args] = argv;
+  if (!command) throw new Error("empty command");
+  const { cwd, env, out } = options;
+  const child = spawn(command, args, { cwd, env: { ...systemEnvironment(), ...env }, detached: true, stdio: ["ignore", out, out] });
+  // A start that failed is also emitted as an event, which unheard would end this whole process.
+  child.on("error", (error) => console.warn(`could not start ${command}: ${error.message}`));
+  child.unref();
+  if (!child.pid) throw new Error(`could not start ${command}`);
+  return child.pid;
+}
+
+/** Runs `argv` sharing this process's terminal, for as long as it takes (no timeout); resolves to its exit code. */
+export const runOnTerminal = (argv: readonly string[], env: Readonly<Record<string, string>>): Promise<number> =>
+  new Promise((resolve, reject) => {
+    const [command, ...args] = argv;
+    if (!command) {
+      reject(new Error("empty command"));
+      return;
+    }
+    const child = spawn(command, args, { stdio: "inherit", env: { ...systemEnvironment(), ...env } });
+    child.on("error", reject);
+    child.on("exit", (code, signal) => resolve(code ?? (signal ? 128 : 1)));
+  });
 
 /** Ends this process the orderly way: SIGTERM, so the server drains running work and its supervisor relaunches it. */
 export const restartSelf = (): void => void process.kill(process.pid, "SIGTERM");

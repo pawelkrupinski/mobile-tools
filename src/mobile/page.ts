@@ -1,6 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import { fileURLToPath } from "node:url";
 import type { Page } from "fleetkit/page";
+import { messageOf } from "../host/failures.js";
+import { isObject } from "../host/json.js";
 import { systemClock } from "../host/system.js";
 import type { MobileLive } from "./live.js";
 import type { MobileState } from "./model.js";
@@ -59,7 +61,7 @@ function mobileRoutes(app: FastifyInstance, live: MobileLive, unlockVault: () =>
     try {
       await unlockVault();
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      return { ok: false, error: messageOf(error) };
     }
     void live.rebuild();
     return { ok: true };
@@ -70,8 +72,8 @@ function mobileRoutes(app: FastifyInstance, live: MobileLive, unlockVault: () =>
   app.post<{ Body: { mode?: unknown; notes?: unknown } }>("/mobile/release", async (request, reply) => {
     const { mode, notes } = request.body ?? {};
     if (mode !== "plan" && mode !== "release") return reply.code(400).send({ error: "mode must be plan or release" });
-    if (notes !== undefined && (typeof notes !== "object" || notes === null)) return reply.code(400).send({ error: "notes must be an object" });
-    const answer = releases.start(mode, (notes ?? {}) as Record<string, unknown>);
+    if (notes !== undefined && !isObject(notes)) return reply.code(400).send({ error: "notes must be an object" });
+    const answer = releases.start(mode, notes ?? {});
     return reply.code(answer.status).send(answer.payload);
   });
 }

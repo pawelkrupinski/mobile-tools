@@ -13,6 +13,8 @@ import { ascApi, iosAppId, NoStoreAppError, playClient, type PlayApi, type PlayR
 import { SecretMissingError, VaultLockedError, type Secrets } from "../app-stores/vault.js";
 import { HttpError } from "../host/failures.js";
 import type { HttpClient } from "../host/http.js";
+import { field, textField } from "../host/json.js";
+import { playEditId, playTrack } from "../app-stores/wire.js";
 import type { IosApp, MobileProject } from "../config.js";
 import { describeError, isTransientNetworkError, withNetworkRetries } from "../app-stores/network.js";
 
@@ -41,6 +43,16 @@ interface AscVersion {
   readonly createdDate?: string;
 }
 
+/** One entry of the version list. */
+function ascVersion(entry: unknown): AscVersion {
+  const attributes = field(entry, "attributes");
+  return {
+    versionString: textField(attributes, "versionString"),
+    appStoreState: textField(attributes, "appStoreState"),
+    createdDate: textField(attributes, "createdDate"),
+  };
+}
+
 /** Sort order: the newest `createdDate` first, a version without one last. */
 function newestCreatedFirst(a: AscVersion, b: AscVersion): number {
   const [x, y] = [a.createdDate ?? "", b.createdDate ?? ""];
@@ -49,16 +61,17 @@ function newestCreatedFirst(a: AscVersion, b: AscVersion): number {
 
 /** Asks App Store Connect for the app's versions, and reads what is live and pending from the answer. */
 export async function iosReleaseState(get: (path: string) => Promise<unknown>, app: Pick<IosApp, "id" | "bundleId">, sleep: Sleep = realSleep): Promise<StoreState> {
-  let data: { data?: { attributes: AscVersion }[] };
+  let answer: unknown;
   try {
-    data = (await withNetworkRetries(async () => get(`/v1/apps/${await iosAppId({ get }, app)}/appStoreVersions?limit=10`), sleep)) as typeof data;
+    answer = await withNetworkRetries(async () => get(`/v1/apps/${await iosAppId({ get }, app)}/appStoreVersions?limit=10`), sleep);
   } catch (error) {
     return failed(error);
   }
   // An answer without the version list (an error document, a changed shape) is no answer: read as
   // empty it reported nothing live, and every change since the last release as unreleased.
-  if (!Array.isArray(data?.data)) return { error: "App Store Connect answered without a version list", networkError: false };
-  return iosStoreState(data.data.map((version) => version.attributes).sort(newestCreatedFirst));
+  const versions = field(answer, "data");
+  if (!Array.isArray(versions)) return { error: "App Store Connect answered without a version list", networkError: false };
+  return iosStoreState(versions.map(ascVersion).sort(newestCreatedFirst));
 }
 
 /**
@@ -88,11 +101,11 @@ function iosStoreState(versions: readonly AscVersion[]): StoreState {
 export async function androidReleaseState(play: PlayApi, sleep: Sleep = realSleep): Promise<StoreState> {
   let track: PlayTrack;
   try {
-    track = (await withNetworkRetries(async () => {
+    track = await withNetworkRetries(async () => {
       const token = await play.token();
-      const edit = (await play.send("POST", "/edits", token)) as { id: string };
-      return play.get(`/edits/${edit.id}/tracks/production`, token);
-    }, sleep)) as typeof track;
+      const editId = playEditId(await play.send("POST", "/edits", token));
+      return playTrack(await play.get(`/edits/${editId}/tracks/production`, token));
+    }, sleep);
   } catch (error) {
     // Opening an edit is the first call naming the package: Play's 404 there is "no such app".
     if (error instanceof HttpError && error.status === 404) return unavailable("Google Play has no app under this package name yet");

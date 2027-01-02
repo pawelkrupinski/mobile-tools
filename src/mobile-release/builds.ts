@@ -1,7 +1,8 @@
 /** The steps of a release that make something: the version bump on main and the two builds. */
 import { join } from "node:path";
+import type { AscBuildId } from "../ids.js";
 import { RELEASE_REMOTE } from "../config.js";
-import { describeFailure } from "../host/failures.js";
+import { describeFailure, messageOf } from "../host/failures.js";
 import { Git, MINUTE, type ReleaseDeps } from "./deps.js";
 import { deliveryUuid } from "./ios.js";
 import { withAndroidSigning } from "./signing.js";
@@ -77,12 +78,12 @@ async function logged(deps: ReleaseDeps, argv: readonly string[], cwd: string, l
     await written;
     await file.close();
   }
-  if (writeFailure) deps.log(`${prefix} could not write ${logFile}: ${(writeFailure as Error).message}`);
+  if (writeFailure) deps.log(`${prefix} could not write ${logFile}: ${messageOf(writeFailure)}`);
   if (result.code !== 0) throw new Error(`${prefix} ${describeFailure(argv, result)} -- full log: ${logFile}`);
 }
 
 /** ios-release.sh: test, archive, upload, tag. Returns the build id from altool's Delivery UUID. */
-export async function buildIos(deps: ReleaseDeps, worktree: string, logs: string): Promise<string> {
+export async function buildIos(deps: ReleaseDeps, worktree: string, logs: string): Promise<AscBuildId> {
   const apps = join(worktree, deps.project.appRoot);
   await logged(deps, [join(apps, "scripts", "ios-release.sh")], apps, join(logs, "ios.log"), "[ios]");
   const uploadLog = join(apps, "ios", "build", "release", "upload.log");

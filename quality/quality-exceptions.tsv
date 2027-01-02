@@ -1,1 +1,5 @@
 # THE JS/TS QUALITY EXEMPTIONS (ratchets.js_quality): kind<TAB>key<TAB>added<TAB><role>: <specific why><TAB>limit (none).
+loop-query	src/app-stores/network.ts	2027-01-02	retry: withNetworkRetries makes one attempt after another, each only after the one before failed on the network and its delay passed; there is nothing to batch	1
+loop-query	src/mobile-release/builds.ts	2027-01-02	push retry: bumpMain reads HEAD, pushes, and on a lost race fetches and rebases before the next attempt; every step needs the one before it	6
+loop-query	src/mobile-release/ios.ts	2027-01-02	store writes: poll re-asks until Apple is done, and App Store Connect has no bulk write, so review cancellations, whatsNew and privacy URLs are one PATCH each, in order	4
+loop-query	src/mobile-release/release.ts	2027-01-02	local git: one diff per release tag commit (git diff --quiet answers for one pair), and two attempts at the lock file that must follow each other	4

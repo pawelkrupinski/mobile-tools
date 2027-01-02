@@ -6,3 +6,5 @@ adapter	js	src/host/exec.ts	process env
 adapter	js	src/host/files.ts	files
 adapter	js	src/host/http.ts	network
 adapter	js	src/host/system.ts	clock env files process
+# The page's leaf for the browser's clock and fetch.
+adapter	js	web/browser.ts	clock network

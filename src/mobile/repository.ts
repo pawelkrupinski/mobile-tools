@@ -13,13 +13,15 @@ export interface RepositoryCheck {
   readonly problems: readonly string[];
 }
 
+const GIT_TIMEOUT_MS = 10_000;
+
 export type Checkout = Pick<MobileProject, "repoDir" | "appRoot" | "githubRepo">;
 
 export async function checkRepository(run: Executor, exists: (path: string) => boolean, { repoDir, appRoot, githubRepo }: Checkout): Promise<RepositoryCheck> {
   if (!exists(join(repoDir, ".git"))) return { readable: false, problems: [`there is no checkout at ${repoDir}`] };
   const parts = [`${appRoot}ios/`, `${appRoot}android/`, `${appRoot}mobile-version.txt`];
   const missing = parts.filter((part) => !exists(join(repoDir, part))).map((part) => `${part} is missing from ${repoDir}`);
-  const remote = await run(["git", "remote", "get-url", "origin"], { cwd: repoDir, timeoutMs: 10_000 });
+  const remote = await run(["git", "remote", "get-url", "origin"], { cwd: repoDir, timeoutMs: GIT_TIMEOUT_MS });
   const onGitHub = remote.code === 0 && /github\.com/.test(remote.stdout) && remote.stdout.trim().replace(/\.git$/, "").endsWith(githubRepo);
   return { readable: true, problems: onGitHub ? missing : [...missing, `${repoDir} has no origin remote on github.com/${githubRepo}`] };
 }

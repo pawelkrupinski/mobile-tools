@@ -13,6 +13,7 @@
  * run_number version codes are now far below Play's epoch-second ones.
  */
 import { join } from "node:path";
+import { errorCode, messageOf } from "../host/failures.js";
 import { appPaths, RELEASE_REMOTE, versionFile } from "../config.js";
 import { iosAppId, retryingReads } from "../app-stores/clients.js";
 import { inspectAndroid, internalBuildFor, nextVersionCode, promoteAndroid, type AndroidState } from "./android.js";
@@ -79,7 +80,7 @@ export function describeInspection(inspection: Inspection, only: Platform | unde
   try {
     iosPlan = describeIosPlan(planIosVersion(ios, decision.version), decision.version);
   } catch (error) {
-    iosPlan = `BLOCKED: ${(error as Error).message}`;
+    iosPlan = `BLOCKED: ${messageOf(error)}`;
   }
   const skipped = (platform: Platform) => only !== undefined && only !== platform;
   lines.push(skipped("ios") ? `  iOS      left as it is (--only ${only})` : `  iOS      archive + upload → ${iosPlan} → submit for review`);
@@ -101,7 +102,8 @@ export async function release(given: ReleaseDeps, options: ReleaseOptions): Prom
   try {
     await releaseVersion(deps, options, inspection, version);
   } finally {
-    await deps.files.remove(lock);
+    // Said, never thrown: a lock left behind is taken over, and a release that went out must not read as failed.
+    await deps.files.remove(lock).catch((error: unknown) => log(`could not remove the release lock ${lock}: ${messageOf(error)}`));
   }
 }
 
@@ -119,11 +121,17 @@ async function lockVersion(deps: ReleaseDeps, version: string): Promise<string> 
   await files.ensureDir(deps.workDir);
   for (let attempt = 0; attempt < 2; attempt++) {
     if (await files.createExclusive(lock, String(processes.pid))) return lock;
-    const holder = Number((await files.readText(lock).catch(() => "")).trim());
+    const holder = Number((await files.readText(lock).catch(goneAsEmpty)).trim());
     if (lockHeld(holder, processes.alive(holder))) throw new Error(`a release of ${version} is already running (pid ${holder}); its lock is ${lock}`);
     await files.remove(lock);
   }
   throw new Error(`could not take the release lock ${lock}`);
+}
+
+/** A lock gone between finding it and reading it names no holder. One that cannot be read may name a live one, so that throws. */
+function goneAsEmpty(error: unknown): string {
+  if (errorCode(error) === "ENOENT") return "";
+  throw error;
 }
 
 /** Whether the lock's holder (the pid it names, 0 when unreadable) is a live run; otherwise the lock is stale and taken over. */
@@ -192,7 +200,7 @@ async function releaseVersion(deps: ReleaseDeps, options: ReleaseOptions, inspec
     })(),
   ]);
   if (ios.status === "rejected" || android.status === "rejected") {
-    const failures = [ios, android].flatMap((outcome) => (outcome.status === "rejected" ? [(outcome.reason as Error).message] : []));
+    const failures = [ios, android].flatMap((outcome) => (outcome.status === "rejected" ? [messageOf(outcome.reason)] : []));
     throw new Error(buildFailureMessage(failures, worktree, logs));
   }
 

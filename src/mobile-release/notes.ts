@@ -17,7 +17,11 @@ const language = (locale: string) => locale.split(/[-_]/)[0]?.toLowerCase() ?? l
 
 /** Notes per locale: the exact locale's file, else its language's, else the product's generic line. */
 export function notesFrom(files: ReadonlyMap<string, string>, generic: Readonly<Record<string, string>>): Notes {
-  return (locale) => files.get(locale) ?? files.get(language(locale)) ?? generic[language(locale)] ?? (generic["en"] as string);
+  return (locale) => {
+    const text = files.get(locale) ?? files.get(language(locale)) ?? generic[language(locale)] ?? generic["en"];
+    if (text === undefined) throw new Error(`no "What's new" text for ${locale}, and the product's generic notes have no "en"`);
+    return text;
+  };
 }
 
 /** Notes per locale out of `<locale>.txt` files' text, trimmed; an empty file is refused rather than shipped blank. */

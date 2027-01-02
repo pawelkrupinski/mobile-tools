@@ -15,11 +15,11 @@
  * UNDER `secrets run`. The vault pins an unlock to the process that asked, so the lane's own
  * `secrets get` would be locked; `secrets` started by this (unlocked) process hands it the keys.
  */
-import { spawn } from "node:child_process";
 import { join } from "node:path";
 import type { RunFiles } from "../host/files.js";
-import { systemEnvironment } from "../host/system.js";
-import { processAlive } from "../host/exec.js";
+import { processAlive, spawnDetached } from "../host/exec.js";
+import { messageOf } from "../host/failures.js";
+import { field } from "../host/json.js";
 import { PLAY_NOTES_LIMIT, plannedVersion, type ReleaseNotes, type ReleaseRun } from "./model.js";
 
 /** A plan older than this is not acted on: the stores it read may have moved since. */
@@ -40,14 +40,9 @@ export interface DetachedProcesses {
 /** The real processes; their log opens through `files`. */
 export const detachedProcessesOver = (files: RunFiles): DetachedProcesses => ({
   spawn(argv, { cwd, env, log }) {
-    const [command, ...args] = argv;
-    if (!command) throw new Error("empty command");
     const out = files.openAppend(log);
     try {
-      const child = spawn(command, args, { cwd, env: { ...systemEnvironment(), ...env }, detached: true, stdio: ["ignore", out, out] });
-      child.unref();
-      if (!child.pid) throw new Error(`could not start ${command}`);
-      return child.pid;
+      return spawnDetached(argv, { cwd, env, out });
     } finally {
       files.closeAppend(out);
     }
@@ -115,7 +110,7 @@ export class ReleaseRuns {
     try {
       pid = processes.spawn(argv, { cwd, env, log: this.file("output.log") });
     } catch (error) {
-      return refuse(500, error instanceof Error ? error.message : String(error));
+      return refuse(500, messageOf(error));
     }
     this.started = { mode, startedAt: this.options.now(), pid };
     this.options.files.writeText(this.file("run.json"), JSON.stringify(this.started));
@@ -159,9 +154,11 @@ export class ReleaseRuns {
     const saved = this.options.files.readTextOrNull(this.file("run.json"));
     if (saved === null) return; // never started, or unreadable: nothing to show
     try {
-      this.started = JSON.parse(saved) as Started;
-    } catch {
-      return; // not JSON: nothing to show
+      const record: unknown = JSON.parse(saved);
+      this.started = startedFrom(record);
+    } catch (error) {
+      console.warn(`could not read ${this.file("run.json")}: ${messageOf(error)}`);
+      return;
     }
     this.poll();
   }
@@ -191,6 +188,13 @@ export class ReleaseRuns {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
   }
+}
+
+/** `run.json`'s record; throws on anything else. */
+function startedFrom(record: unknown): Started {
+  const [mode, startedAt, pid] = [field(record, "mode"), field(record, "startedAt"), field(record, "pid")];
+  if ((mode !== "plan" && mode !== "release") || typeof startedAt !== "number" || typeof pid !== "number") throw new Error("it records no run");
+  return { mode, startedAt, pid };
 }
 
 /** The non-blank notes, trimmed; or why they cannot be shipped. */

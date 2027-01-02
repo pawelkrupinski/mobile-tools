@@ -6,6 +6,8 @@ import { createPrivateKey, sign } from "node:crypto";
 import type { HttpClient, HttpRequest } from "../host/http.js";
 import { systemClock } from "../host/system.js";
 import type { IosApp, SecretNames } from "../config.js";
+import { field, listField, requiredText, textField } from "../host/json.js";
+import type { AscAppId, AscIssuerId, AscKeyId } from "../ids.js";
 import type { Secrets } from "./vault.js";
 import { withNetworkRetries } from "./network.js";
 
@@ -32,7 +34,7 @@ const b64u = (data: string | Buffer): string => Buffer.from(data).toString("base
  * A ~18-minute ES256 JWT for App Store Connect. `ieee-p1363` makes node emit the raw r||s (32 bytes
  * each) Apple requires -- the default DER encoding is rejected outright.
  */
-export function ascToken(keyId: string, issuerId: string, pem: string, nowSeconds: number): string {
+export function ascToken(keyId: AscKeyId, issuerId: AscIssuerId, pem: string, nowSeconds: number): string {
   const header = b64u(JSON.stringify({ alg: "ES256", kid: keyId, typ: "JWT" }));
   const claims = b64u(JSON.stringify({ iss: issuerId, iat: nowSeconds, exp: nowSeconds + 1100, aud: "appstoreconnect-v1" }));
   const input = `${header}.${claims}`;
@@ -120,21 +122,32 @@ export interface PlayTarget {
   readonly serviceAccountName: string;
 }
 
+const playCredentials = (json: unknown): PlayCredentials => {
+  const what = "the Play service account key";
+  return {
+    client_email: requiredText(json, "client_email", what),
+    private_key: requiredText(json, "private_key", what),
+    token_uri: requiredText(json, "token_uri", what),
+  };
+};
+
 /** The Play Developer API through the service account in the Touch ID vault. */
 export function playClient(secrets: Secrets, target: PlayTarget, http: HttpClient, now: () => number = systemClock): PlayApi {
   const base = playBase(target.packageName);
   const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
   return {
     async token() {
-      const credentials = JSON.parse(await secrets(target.serviceAccountName)) as PlayCredentials;
+      const stored: unknown = JSON.parse(await secrets(target.serviceAccountName));
+      const credentials = playCredentials(stored);
       const assertion = playAssertion(credentials, Math.floor(now() / 1000));
-      const answer = (await requestJson(http, credentials.token_uri, {
+      const answer = await requestJson(http, credentials.token_uri, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=${assertion}`,
-      })) as { access_token?: string };
-      if (!answer.access_token) throw new Error("the token endpoint answered without an access_token");
-      return answer.access_token;
+      });
+      const accessToken = textField(answer, "access_token");
+      if (!accessToken) throw new Error("the token endpoint answered without an access_token");
+      return accessToken;
     },
     get: (path, token) => requestJson(http, `${base}${path}`, { headers: auth(token) }),
     send: (method, path, token, body) => {
@@ -148,11 +161,11 @@ export function playClient(secrets: Secrets, target: PlayTarget, http: HttpClien
 export class NoStoreAppError extends Error {}
 
 /** The app's App Store Connect id: the configured one, else looked up by bundle id. */
-export async function iosAppId(asc: Pick<AscApi, "get">, app: Pick<IosApp, "id" | "bundleId">): Promise<string> {
+export async function iosAppId(asc: Pick<AscApi, "get">, app: Pick<IosApp, "id" | "bundleId">): Promise<AscAppId> {
   if (app.id) return app.id;
-  const found = (await asc.get(`/v1/apps?filter[bundleId]=${encodeURIComponent(app.bundleId)}`)) as { data?: { id: string; attributes?: { bundleId?: string } }[] };
+  const found = await asc.get(`/v1/apps?filter[bundleId]=${encodeURIComponent(app.bundleId)}`);
   // Apple's filter matches prefixes too.
-  const match = (found.data ?? []).find((candidate) => candidate.attributes?.bundleId === app.bundleId);
+  const match = listField(found, "data").find((candidate) => textField(field(candidate, "attributes"), "bundleId") === app.bundleId);
   if (!match) throw new NoStoreAppError(`App Store Connect has no app with bundle id ${app.bundleId} yet`);
-  return match.id;
+  return requiredText(match, "id", `the app ${app.bundleId} App Store Connect answered with`);
 }

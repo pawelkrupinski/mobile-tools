@@ -3,7 +3,8 @@
  * floor and the self-restart all key off.
  */
 
-import { HttpError } from "../host/failures.js";
+import { errorCode, HttpError } from "../host/failures.js";
+import { field } from "../host/json.js";
 
 /** Codes Node and undici give a round trip the network refused before any server answered. */
 const TRANSIENT_CODES = new Set([
@@ -17,14 +18,9 @@ const TLS_REFUSAL = /^(CERT_|ERR_SSL_|ERR_TLS_|UNABLE_TO_|DEPTH_ZERO_SELF_SIGNED
 
 function causes(error: unknown): unknown[] {
   const chain: unknown[] = [];
-  for (let current = error; current && chain.length < 5; current = (current as { cause?: unknown }).cause) chain.push(current);
+  for (let current = error; current && chain.length < 5; current = field(current, "cause")) chain.push(current);
   return chain;
 }
-
-const codeOf = (error: unknown): string => {
-  const code = (error as { code?: unknown } | null)?.code;
-  return typeof code === "string" ? code : "";
-};
 
 /**
  * Whether `error` is the OS/network refusing the round trip outright -- DNS failing to resolve, a
@@ -43,10 +39,10 @@ export function isTransientNetworkError(error: unknown): boolean {
   if (error instanceof HttpError) return false;
   for (const link of causes(error)) {
     if (link instanceof HttpError) return false;
-    const name = (link as { name?: unknown } | null)?.name;
+    const name = field(link, "name");
     // AbortSignal.timeout: the round trip took longer than we were willing to wait.
     if (name === "TimeoutError") return true;
-    const code = codeOf(link);
+    const code = errorCode(link);
     if (TLS_REFUSAL.test(code)) return false;
     if (TRANSIENT_CODES.has(code)) return true;
   }

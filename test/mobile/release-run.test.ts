@@ -1,7 +1,7 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nodeRunFiles } from "../../src/host/files.js";
 import type { ReleaseRun } from "../../src/mobile/model.js";
 import { PLAN_MAX_AGE_MS, type DetachedProcesses } from "../../src/mobile/release-run.js";
@@ -175,6 +175,18 @@ describe("the release button's runs of scripts/mobile-ship.sh", () => {
     expect(after.latest()).toMatchObject({ done: true, exit: 0 });
     expect(started).toHaveLength(2);
     after.runs.stop();
+  });
+
+  it.each(["{not json", '{"mode":"release"}', "null"])("resumes nothing from a run.json it cannot read (%s), saying so", (saved) => {
+    const warnings: string[] = [];
+    const spy = vi.spyOn(console, "warn").mockImplementation((line: string) => void warnings.push(line));
+    writeFileSync(join(stateDir, "run.json"), saved);
+    const { fake } = processes();
+    const { runs, published } = releases(fake);
+    runs.resume();
+    spy.mockRestore();
+    expect(published).toEqual([]);
+    expect(warnings).toEqual([expect.stringContaining("run.json")]);
   });
 
   it("resumes nothing when no run was ever started", () => {

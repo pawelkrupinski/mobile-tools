@@ -7,8 +7,10 @@
  * onto ITSELF and reported BUILD SUCCESSFUL. Either way the proof is the same -- read production
  * back in a fresh edit, never trust the exit status.
  */
-import { HttpError } from "../host/failures.js";
+import { HttpError, messageOf } from "../host/failures.js";
 import type { PlayApi, PlayTrack } from "../app-stores/clients.js";
+import type { PlayEditId } from "../ids.js";
+import { listingLanguages, playEditId, playTrack, playTracks } from "../app-stores/wire.js";
 import { PLAY_NOTES_LIMIT, type Notes } from "./notes.js";
 import { isVersion } from "./version.js";
 
@@ -35,19 +37,24 @@ export function androidStateFrom(tracks: readonly PlayTrack[]): AndroidState {
   };
 }
 
+/** Drops an uncommitted edit. Google expires one left behind, so a failure here is said and nothing else. */
+async function discardEdit(play: PlayApi, editId: PlayEditId, token: string): Promise<void> {
+  await play.send("DELETE", `/edits/${editId}`, token).catch((error: unknown) => console.warn(`could not drop the Play edit ${editId}: ${messageOf(error)}`));
+}
+
 /** Open an edit, run `work` in it, and throw the edit away -- a read changes nothing live. */
-async function inEdit<T>(play: PlayApi, work: (editId: string, token: string) => Promise<T>): Promise<T> {
+async function inEdit<T>(play: PlayApi, work: (editId: PlayEditId, token: string) => Promise<T>): Promise<T> {
   const token = await play.token();
-  const edit = (await play.send("POST", "/edits", token)) as { id: string };
+  const editId = playEditId(await play.send("POST", "/edits", token));
   try {
-    return await work(edit.id, token);
+    return await work(editId, token);
   } finally {
-    await play.send("DELETE", `/edits/${edit.id}`, token).catch(() => {});
+    await discardEdit(play, editId, token);
   }
 }
 
 export async function inspectAndroid(play: PlayApi): Promise<AndroidState> {
-  return inEdit(play, async (editId, token) => androidStateFrom(((await play.get(`/edits/${editId}/tracks`, token)) as { tracks?: PlayTrack[] }).tracks ?? []));
+  return inEdit(play, async (editId, token) => androidStateFrom(playTracks(await play.get(`/edits/${editId}/tracks`, token))));
 }
 
 /**
@@ -79,7 +86,7 @@ const NOT_SENT_FOR_REVIEW = /changesNotSentForReview/;
  * Commit the edit; true when Play sent it for review. While an earlier update stands rejected Play refuses an automatic
  * send (HTTP 400 naming changesNotSentForReview): the edit is committed without it, and its review is sent by hand.
  */
-async function commitEdit(play: PlayApi, editId: string, token: string): Promise<boolean> {
+async function commitEdit(play: PlayApi, editId: PlayEditId, token: string): Promise<boolean> {
   try {
     await play.send("POST", `/edits/${editId}:commit`, token);
     return true;
@@ -94,25 +101,25 @@ async function commitEdit(play: PlayApi, editId: string, token: string): Promise
 export async function promoteAndroid(play: PlayApi, promotion: AndroidPromotion, log: (line: string) => void): Promise<void> {
   const code = String(promotion.versionCode);
   const token = await play.token();
-  const edit = (await play.send("POST", "/edits", token)) as { id: string };
+  const editId = playEditId(await play.send("POST", "/edits", token));
   let sentForReview = true;
   try {
-    const internal = (await play.get(`/edits/${edit.id}/tracks/internal`, token)) as PlayTrack;
+    const internal = playTrack(await play.get(`/edits/${editId}/tracks/internal`, token));
     if (!(internal.releases ?? []).some((release) => (release.versionCodes ?? []).includes(code))) {
       throw new Error(`version code ${code} is not on the internal track -- the upload did not land`);
     }
-    const listings = (await play.get(`/edits/${edit.id}/listings`, token)) as { listings?: { language: string }[] };
-    const releaseNotes = (listings.listings ?? []).map(({ language }) => ({ language, text: promotion.notes(language) }));
+    const languages = listingLanguages(await play.get(`/edits/${editId}/listings`, token));
+    const releaseNotes = languages.map((language) => ({ language, text: promotion.notes(language) }));
     const tooLong = releaseNotes.find((note) => note.text.length > PLAY_NOTES_LIMIT);
     if (tooLong) throw new Error(`Play release notes for ${tooLong.language} are ${tooLong.text.length} chars; the limit is ${PLAY_NOTES_LIMIT}`);
-    await play.send("PUT", `/edits/${edit.id}/tracks/production`, token, {
+    await play.send("PUT", `/edits/${editId}/tracks/production`, token, {
       track: "production",
       releases: [{ name: promotion.version, versionCodes: [code], status: "completed", releaseNotes }],
     });
-    sentForReview = await commitEdit(play, edit.id, token);
+    sentForReview = await commitEdit(play, editId, token);
   } catch (error) {
     // Uncommitted, the edit changed nothing live; drop it so it does not linger.
-    await play.send("DELETE", `/edits/${edit.id}`, token).catch(() => {});
+    await discardEdit(play, editId, token);
     throw error;
   }
   log(`committed production ${promotion.version} / ${code}`);
@@ -121,7 +128,7 @@ export async function promoteAndroid(play: PlayApi, promotion: AndroidPromotion,
       + "for review by hand: Play Console -> Publishing overview -> Send changes for review.");
   }
 
-  const production = await inEdit(play, async (editId, fresh) => (await play.get(`/edits/${editId}/tracks/production`, fresh)) as PlayTrack);
+  const production = await inEdit(play, async (readId, fresh) => playTrack(await play.get(`/edits/${readId}/tracks/production`, fresh)));
   const live = (production.releases ?? []).find((release) => release.status === "completed" && (release.versionCodes ?? []).includes(code));
   if (!live) throw new Error(`production does not show ${promotion.version} / ${code} after the commit: ${JSON.stringify(production.releases ?? [])}`);
   log(`production reads ${live.name} / ${code} completed`);
