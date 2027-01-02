@@ -36,7 +36,6 @@ function causes(error: unknown): unknown[] {
  * A LOCAL ERROR IS NOT THE NETWORK: a missing .p8 or credentials file (ENOENT) is a fault here.
  */
 export function isTransientNetworkError(error: unknown): boolean {
-  if (error instanceof HttpError) return false;
   for (const link of causes(error)) {
     if (link instanceof HttpError) return false;
     const name = field(link, "name");

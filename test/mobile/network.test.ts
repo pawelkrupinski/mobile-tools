@@ -42,7 +42,29 @@ describe("transient network error classification", () => {
   });
 });
 
+describe("a chain of causes", () => {
+  const reset = { code: "ECONNRESET" };
+  /** A reset connection `depth` links down. */
+  const wrapped = (depth: number): unknown => (depth === 1 ? reset : { cause: wrapped(depth - 1) });
+
+  it("is followed five links down and no further, so a circular one ends", () => {
+    expect(isTransientNetworkError(wrapped(5))).toBe(true);
+    expect(isTransientNetworkError(wrapped(6))).toBe(false);
+  });
+
+  it("stops at a server's answer or a certificate refusal, whatever is under it", () => {
+    const answered = Object.assign(new HttpError("https://x", 503, "down"), { cause: reset });
+    expect(isTransientNetworkError(new Error("publishing failed", { cause: answered }))).toBe(false);
+    expect(isTransientNetworkError({ code: "CERT_HAS_EXPIRED", cause: reset })).toBe(false);
+  });
+});
+
 describe("describeError", () => {
+  it("lists each further cause once, leaving out empty ones", () => {
+    const error = new Error("upload failed", { cause: new Error("socket closed", { cause: new Error("", { cause: new Error("upload failed", { cause: "reset by peer" }) }) }) });
+    expect(describeError(error)).toBe("Error: upload failed (socket closed; reset by peer)");
+  });
+
   it("names the cause Node's bare 'fetch failed' hides", () => {
     expect(describeError(dnsFailure())).toBe("TypeError: fetch failed (getaddrinfo ENOTFOUND api.appstoreconnect.apple.com)");
     expect(describeError(new HttpError("https://x", 401, "Unauthorized"))).toBe("HttpError: HTTP 401 from https://x: Unauthorized");
