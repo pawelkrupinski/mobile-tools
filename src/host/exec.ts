@@ -1,4 +1,6 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
+import type { Readable } from "node:stream";
+import { StringDecoder } from "node:string_decoder";
 import { errorCode, messageOf } from "./failures.js";
 import { systemEnvironment } from "./system.js";
 
@@ -50,8 +52,8 @@ export function keepTail(buffer: string, chunk: string, cap: number): string {
   if (whole.length <= cap) return whole;
   const marker = /^\[… (\d+) characters truncated …\]\n/.exec(whole);
   const dropped = (marker ? Number(marker[1]) : 0) + whole.length - (marker?.[0].length ?? 0) - cap;
-  const body = (marker ? whole.slice(marker[0].length) : whole).slice(-cap);
-  return `[… ${dropped} characters truncated …]\n${body}`;
+  // The last `cap` characters never reach back into the marker: what follows one is already `cap` long.
+  return `[… ${dropped} characters truncated …]\n${whole.slice(-cap)}`;
 }
 
 /**
@@ -65,7 +67,7 @@ function lineSplitter(onLine: (line: string) => void) {
   return {
     push(stream: keyof typeof pending, chunk: string): void {
       const lines = (pending[stream] + chunk).split("\n");
-      pending[stream] = lines.pop() ?? "";
+      pending[stream] = String(lines.pop()); // split always leaves a last part
       for (const line of lines) onLine(line);
     },
     flush(): void {
@@ -85,9 +87,11 @@ function killGroup(group: number): boolean {
   }
 }
 
-/** SIGKILL everything a child started: its process group, or the child itself once the group is gone. */
-function killProcessGroup(child: ChildProcess): void {
-  if (child.pid && !killGroup(child.pid)) child.kill("SIGKILL");
+/** `stream` read as UTF-8 text: a character split between two chunks arrives whole, one cut off by the end as U+FFFD. */
+function readText(stream: Readable, take: (text: string) => void): void {
+  const decoder = new StringDecoder();
+  stream.on("data", (chunk: Buffer) => take(decoder.write(chunk)));
+  stream.on("end", () => take(decoder.end()));
 }
 
 /**
@@ -104,7 +108,6 @@ const spawnWith = (running: Set<number>): Executor => (argv, options) =>
     const child = spawn(command, args, {
       cwd: options.cwd,
       env: options.env ? { ...systemEnvironment(), ...options.env } : undefined,
-      stdio: ["pipe", "pipe", "pipe"],
       // ITS OWN PROCESS GROUP, so the timeout can kill everything it started: killing only the
       // direct child left a grandchild (npm ci's scripts, ssh's ProxyCommand) holding the pipes,
       // `close` never fired, and the result -- a job's `done`, its machine's slot -- never came.
@@ -117,27 +120,27 @@ const spawnWith = (running: Set<number>): Executor => (argv, options) =>
     const append = (buffer: string, chunk: string) => (options.onLine ? keepTail(buffer, chunk, STREAMED_OUTPUT_CAP) : buffer + chunk);
     const lines = options.onLine ? lineSplitter(options.onLine) : undefined;
     let timedOut = false;
-    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+    readText(child.stdout, (chunk) => {
       stdout = append(stdout, chunk);
       lines?.push("stdout", chunk);
     });
-    child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+    readText(child.stderr, (chunk) => {
       if (options.stderr === "merged") stdout = append(stdout, chunk);
       else stderr = append(stderr, chunk);
       lines?.push("stderr", chunk);
     });
-    const timer = setTimeout(() => {
-      timedOut = true;
-      killProcessGroup(child);
-    }, options.timeoutMs);
-    child.on("error", (error) => {
+    // A command that did not start never gets here: its error comes first.
+    const timer = setTimeout(() => { timedOut = true; killGroup(Number(group)); }, options.timeoutMs);
+    const ended = (): void => {
       clearTimeout(timer);
-      if (group) running.delete(group);
+      running.delete(Number(group));
+    };
+    child.on("error", (error) => {
+      ended();
       resolvePromise({ code: null, stdout, stderr: stderr + error.message, timedOut });
     });
     child.on("close", (code) => {
-      clearTimeout(timer);
-      if (group) running.delete(group);
+      ended();
       lines?.flush();
       resolvePromise({ code, stdout, stderr, timedOut });
     });

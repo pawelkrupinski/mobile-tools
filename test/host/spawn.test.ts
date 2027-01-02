@@ -1,4 +1,5 @@
-import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
+import { ChildProcess } from "node:child_process";
+import { closeSync, fstatSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -21,6 +22,13 @@ describe("spawnDetached", () => {
     await vi.waitFor(() => expect(readFileSync(log, "utf8")).toMatch(/^yes \S*spawn-\S*\nbad\nleader\n$/));
   });
 
+  it("does not hold this process open for it", () => {
+    const unref = vi.spyOn(ChildProcess.prototype, "unref");
+    spawnDetached(["true"], { cwd: dir, env: {}, out: 1 });
+    expect(unref).toHaveBeenCalledTimes(1);
+    unref.mockRestore();
+  });
+
   it("refuses an empty command", () => {
     expect(() => spawnDetached([], { cwd: dir, env: {}, out: 1 })).toThrow("empty command");
   });
@@ -38,6 +46,12 @@ describe("spawnDetached", () => {
 describe("runOnTerminal", () => {
   it("answers with the command's exit code, run with the added env", async () => {
     expect(await runOnTerminal(["sh", "-c", 'exit "$CODE"'], { CODE: "3" })).toBe(3);
+  });
+
+  it("gives the command this process's own terminal, not pipes", async () => {
+    const own = fstatSync(1);
+    const same = 'const s = require("node:fs").fstatSync(1); process.exit(`${s.dev}:${s.ino}` === process.env.OWN ? 0 : 1)';
+    expect(await runOnTerminal([process.execPath, "-e", same], { OWN: `${own.dev}:${own.ino}` })).toBe(0);
   });
 
   it("answers 128 for a command a signal ended", async () => {
