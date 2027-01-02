@@ -43,17 +43,19 @@ export interface IosState {
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 
+/** appStoreState is deprecated in favour of appVersionState, but they agree on every state this lane branches on; read
+ * either so the rename cannot silently blank it. */
+const versionState = (attributes: JsonObject): string => text(attributes["appStoreState"]) || text(attributes["appVersionState"]);
+
 export function iosStateFrom(json: unknown): IosState {
   const records = ascList(json)
     .map((item) => ({
       id: item.id,
       versionString: text(item.attributes["versionString"]),
-      // appStoreState is deprecated in favour of appVersionState, but they agree on every state
-      // this lane branches on; read either so the rename cannot silently blank it.
-      state: text(item.attributes["appStoreState"]) || text(item.attributes["appVersionState"]),
+      state: versionState(item.attributes),
       createdDate: text(item.attributes["createdDate"]),
     }))
-    .sort((a, b) => (a.createdDate < b.createdDate ? 1 : a.createdDate > b.createdDate ? -1 : 0));
+    .sort((a, b) => b.createdDate.localeCompare(a.createdDate));
   const pending = records.find((record) => EDITABLE.has(record.state) || IN_REVIEW.has(record.state) || APPROVED.has(record.state)) ?? null;
   const released = records.filter((record) => record !== pending || APPROVED.has(record.state)).map((record) => record.versionString);
   return { records, released, pending };
@@ -96,10 +98,9 @@ export interface Pace {
   readonly log: (line: string) => void;
 }
 
-async function poll<T>(pace: Pace, what: string, intervalMs: number, attempts: number, check: () => Promise<T | null>): Promise<T> {
+async function poll(pace: Pace, what: string, intervalMs: number, attempts: number, check: () => Promise<boolean>): Promise<void> {
   for (let attempt = 1; attempt <= attempts; attempt++) {
-    const done = await check();
-    if (done !== null) return done;
+    if (await check()) return;
     if (attempt < attempts) await pace.sleep(intervalMs);
   }
   throw new Error(`gave up waiting for ${what} after ${Math.round((intervalMs * (attempts - 1)) / 60_000)} min`);
@@ -114,7 +115,7 @@ export async function waitForBuild(asc: AscApi, buildId: AscBuildId, pace: Pace)
     const attributes = await listedBuild(asc, buildId);
     if (attributes === null) {
       pace.log(`build ${buildId} waiting for Apple to pick up the upload (not listed yet)`);
-      return null;
+      return false;
     }
     const state = text(attributes["processingState"]);
     if (state === "VALID") {
@@ -123,7 +124,7 @@ export async function waitForBuild(asc: AscApi, buildId: AscBuildId, pace: Pace)
     }
     if (state === "FAILED" || state === "INVALID") throw new Error(`build ${buildId} is ${state}`);
     pace.log(`build ${buildId} ${state || "listed, no processing state yet"}`);
-    return null;
+    return false;
   });
 }
 
@@ -148,8 +149,7 @@ export async function existingBuild(asc: AscApi, appId: AscAppId, version: strin
 }
 
 async function stateOf(asc: AscApi, versionId: AscVersionId): Promise<string> {
-  const record = await asc.get(`/v1/appStoreVersions/${versionId}`);
-  return iosStateFrom({ data: [field(record, "data")] }).records[0]?.state ?? "";
+  return versionState(ascDocument(await asc.get(`/v1/appStoreVersions/${versionId}`)).attributes);
 }
 
 const OPEN_REVIEW_STATES = "WAITING_FOR_REVIEW,IN_REVIEW";
@@ -160,9 +160,7 @@ async function cancelReview(asc: AscApi, appId: AscAppId, record: IosVersionReco
     pace.log(`cancelling review submission ${submission.id}`);
     await asc.send("PATCH", `/v1/reviewSubmissions/${submission.id}`, { data: { type: "reviewSubmissions", id: submission.id, attributes: { canceled: true } } });
   }
-  await poll(pace, `${record.versionString} to leave review`, 5_000, 37, async () => {
-    return EDITABLE.has(await stateOf(asc, record.id)) ? true : null;
-  });
+  await poll(pace, `${record.versionString} to leave review`, 5_000, 37, async () => EDITABLE.has(await stateOf(asc, record.id)));
 }
 
 async function versionRecordFor(asc: AscApi, plan: IosVersionPlan, release: IosSubmission, pace: Pace): Promise<AscVersionId> {
@@ -306,11 +304,13 @@ export async function submitIos(asc: AscApi, release: IosSubmission, pace: Pace)
   pace.log(`build ${release.buildId} VALID`);
   // Re-read now, not at the start of the run: the build took minutes, and the plan has to act on
   // the records as they are, not as they were before the archive.
-  const plan = planIosVersion(await inspectIos(asc, release.appId), release.version);
-  if (plan.kind === "reuse" && plan.cancelReview && plan.record.versionString === release.version) {
-    const attached = await asc.get(`/v1/appStoreVersions/${plan.record.id}/build`);
+  const store = await inspectIos(asc, release.appId);
+  const plan = planIosVersion(store, release.version);
+  const { pending } = store;
+  if (pending && IN_REVIEW.has(pending.state) && pending.versionString === release.version) {
+    const attached = await asc.get(`/v1/appStoreVersions/${pending.id}/build`);
     if (textField(field(attached, "data"), "id") === release.buildId) {
-      pace.log(`${release.version} is already ${plan.record.state} with build ${release.buildId}; leaving it`);
+      pace.log(`${release.version} is already ${pending.state} with build ${release.buildId}; leaving it`);
       return null;
     }
   }
