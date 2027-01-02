@@ -72,3 +72,9 @@ describe("decideVersion", () => {
     expect(() => decideVersion({ onMain: "2.0.12", released: ["2.0.9"] }, "2.0.11")).toThrow(/older than main/);
   });
 });
+
+describe("a mobile-version.txt that holds no version", () => {
+  const broken = { onMain: "2.0.x", released: [] };
+  it("is refused, not shipped", () => expect(() => decideVersion(broken)).toThrow("main's mobile-version.txt says '2.0.x', which is not a dotted numeric version"));
+  it("is replaced by a version asked for", () => expect(decideVersion(broken, "2.1.0")).toMatchObject({ version: "2.1.0", bump: true }));
+});

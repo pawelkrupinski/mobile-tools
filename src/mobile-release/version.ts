@@ -58,7 +58,7 @@ export interface VersionDecision {
   readonly reason: string;
 }
 
-/** Decide the version, or throw when a requested one cannot ship. */
+/** Decide the version, or throw when a requested one cannot ship, or when none is and main names none. */
 export function decideVersion(evidence: VersionEvidence, requested?: string): VersionDecision {
   const released = new Set(evidence.released);
   const newestReleased = newest(evidence.released);
@@ -69,6 +69,7 @@ export function decideVersion(evidence: VersionEvidence, requested?: string): Ve
     assertRequestable(requested, evidence.onMain, released, newestReleased);
     return decision(requested, "requested");
   }
+  if (!isVersion(evidence.onMain)) throw new Error(`main's mobile-version.txt says '${evidence.onMain}', which is not a dotted numeric version (e.g. 2.1.0)`);
   if (shippable(evidence.onMain)) return decision(evidence.onMain, `main's ${evidence.onMain} is newer than anything either store released`);
   const next = nextPatch(newestReleased ?? evidence.onMain);
   return decision(next, `${newestReleased} is the newest release on either store; bumping both to ${next}`);
