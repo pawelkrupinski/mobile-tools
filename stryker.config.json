@@ -1,11 +1,12 @@
 {
   "testRunner": "vitest",
-  "plugins": ["@stryker-mutator/vitest-runner", "./stryker-ignore-noise.mjs"],
+  "plugins": ["@stryker-mutator/vitest-runner", "./vendor/ratchets/node/stryker/ignore_logs.mjs"],
   "mutate": ["src/**/*.ts", "web/**/*.ts"],
   "concurrency": 3,
   "reporters": ["json", "clear-text", "progress-append-only"],
   "jsonReporter": { "fileName": "reports/mutation/mutation.json" },
   "clearTextReporter": { "allowColor": false, "logTests": false },
   "tempDirName": ".stryker-tmp",
-  "ignorers": ["noise"]
+  "ignorers": ["noise"],
+  "noiseLogReceivers": ["console", "logger", "deps", "pace"]
 }
