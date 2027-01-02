@@ -1,10 +1,10 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nodeRunFiles } from "../../src/host/files.js";
 import type { ReleaseRun } from "../../src/mobile/model.js";
-import { PLAN_MAX_AGE_MS, type DetachedProcesses } from "../../src/mobile/release-run.js";
+import { detachedProcessesOver, LINE_CAP, PLAN_MAX_AGE_MS, type DetachedProcesses, type ReleaseRunsOptions } from "../../src/mobile/release-run.js";
 import { NOW } from "./states.js";
 import { ReleaseRuns } from "../kinowo.js";
 
@@ -19,7 +19,11 @@ let stateDir: string;
 beforeEach(() => {
   stateDir = mkdtempSync(join(tmpdir(), "mobile-release-"));
 });
-afterEach(() => rmSync(stateDir, { recursive: true, force: true }));
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  rmSync(stateDir, { recursive: true, force: true });
+});
 
 /** Processes the test plays: it writes their output and exit code where the real ones would. */
 function processes() {
@@ -36,7 +40,7 @@ function processes() {
   return { fake, started, dead };
 }
 
-function releases(fake: DetachedProcesses, now = () => NOW) {
+function releases(fake: DetachedProcesses, now = () => NOW, options: Partial<ReleaseRunsOptions> = {}) {
   const published: ReleaseRun[] = [];
   const runs = new ReleaseRuns({
     script: SCRIPT,
@@ -49,6 +53,7 @@ function releases(fake: DetachedProcesses, now = () => NOW) {
     now,
     publish: (run) => published.push(run),
     pollMs: 60_000,
+    ...options,
   });
   return { runs, published, latest: () => published.at(-1) };
 }
@@ -189,10 +194,200 @@ describe("the release button's runs of scripts/mobile-ship.sh", () => {
     expect(warnings).toEqual([expect.stringContaining("run.json")]);
   });
 
+  it.each([
+    { mode: "rehearsal", startedAt: NOW, pid: 4000 },
+    { mode: "plan", startedAt: "today", pid: 4000 },
+    { mode: "plan", startedAt: NOW, pid: "4000" },
+  ])("resumes nothing from a record that is no run: %o", (record) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    writeFileSync(join(stateDir, "run.json"), JSON.stringify(record));
+    const { fake } = processes();
+    const { runs, published } = releases(fake);
+    runs.resume();
+    expect(published).toEqual([]);
+    expect(warn.mock.calls).toEqual([[`could not read ${join(stateDir, "run.json")}: it records no run`]]);
+  });
+
   it("resumes nothing when no run was ever started", () => {
     const { fake } = processes();
     const { runs, published } = releases(fake);
     runs.resume();
     expect(published).toEqual([]);
+  });
+});
+
+describe("one release run at a time, and only under a plan", () => {
+  it("runs the lane through the shell that records its exit code", () => {
+    const { fake, started } = processes();
+    const { runs } = releases(fake);
+    runs.start("plan");
+    expect(started[0]?.argv.slice(6)).toEqual(["/bin/sh", "-c", 'exit_file="$1"; shift; "$@"; echo $? > "$exit_file"', "mobile-ship", join(stateDir, "exit"), SCRIPT, "--dry-run"]);
+    runs.stop();
+  });
+
+  it("sees a plan that has just finished, without waiting for the next poll", () => {
+    const { fake } = processes();
+    const { runs } = releases(fake);
+    runs.start("plan");
+    output(PLAN_LINES);
+    exit(0);
+    expect(runs.start("release").status).toBe(202);
+    runs.stop();
+  });
+
+  it("ignores notes on a dry run", () => {
+    const { fake, started } = processes();
+    const { runs } = releases(fake);
+    expect(runs.start("plan", { fr: "Corrections" }).status).toBe(202);
+    expect(started[0]?.argv.at(-1)).toBe("--dry-run");
+    runs.stop();
+  });
+
+  it("names the run that is in the way", () => {
+    const { fake } = processes();
+    const { runs } = releases(fake);
+    runs.start("plan");
+    expect(runs.start("plan")).toEqual({ status: 409, payload: { error: "a dry run is already running" } });
+    output(PLAN_LINES);
+    exit(0);
+    runs.start("release");
+    expect(runs.start("plan")).toEqual({ status: 409, payload: { error: "a release is already running" } });
+    runs.stop();
+  });
+
+  it("starts nothing while the product is not set up, saying everything that is missing", () => {
+    const { fake, started } = processes();
+    const { runs } = releases(fake, () => NOW, { blockers: () => ["no key", "no JDK"] });
+    expect(runs.start("plan")).toEqual({ status: 409, payload: { error: "no key; no JDK" } });
+    expect(started).toEqual([]);
+  });
+
+  it("says why a run could not be started", () => {
+    const { runs, published } = releases({ spawn: () => { throw new Error("could not start /bin/secrets"); }, alive: () => false });
+    expect(runs.start("plan")).toEqual({ status: 500, payload: { error: "could not start /bin/secrets" } });
+    expect(published).toEqual([]);
+  });
+
+  it("still releases under a plan exactly 30 minutes old", () => {
+    let now = NOW;
+    const { fake } = processes();
+    const { runs } = releases(fake, () => now);
+    planned(runs);
+    now += 30 * 60_000;
+    expect(PLAN_MAX_AGE_MS).toBe(30 * 60_000);
+    expect(runs.start("release").status).toBe(202);
+    runs.stop();
+  });
+
+  it("takes notes of exactly Play's limit, and says what is wrong with the others", () => {
+    const { fake } = processes();
+    const { runs } = releases(fake);
+    planned(runs);
+    expect(runs.start("release", { fr: "Corrections" })).toEqual({ status: 400, payload: { error: "no store language fr" } });
+    expect(runs.start("release", { pl: 5 })).toEqual({ status: 400, payload: { error: "the pl notes are not text" } });
+    expect(runs.start("release", { pl: "x".repeat(500) }).status).toBe(202);
+    runs.stop();
+  });
+
+  it("creates its state directory on the first run", () => {
+    const { fake } = processes();
+    const deeper = join(stateDir, "not", "yet");
+    const { runs } = releases(fake, () => NOW, { stateDir: deeper });
+    expect(runs.start("plan").status).toBe(202);
+    expect(readdirSync(deeper).sort()).toEqual(["notes", "output.log", "run.json"]);
+    runs.stop();
+  });
+});
+
+describe("the console of a run", () => {
+  it("keeps an unterminated last line, and only the newest LINE_CAP lines", () => {
+    const { fake } = processes();
+    const { runs, latest } = releases(fake);
+    runs.start("plan");
+    writeFileSync(join(stateDir, "output.log"), "a\nhalf");
+    runs.poll();
+    expect(latest()?.lines).toEqual(["a", "half"]);
+    output(Array.from({ length: LINE_CAP + 1 }, (_, i) => `line ${i}`));
+    runs.poll();
+    expect(latest()?.lines).toHaveLength(1000);
+    expect(latest()?.lines[0]).toBe("line 1");
+    runs.stop();
+  });
+
+  it("is empty when the log is gone", () => {
+    const { fake } = processes();
+    writeFileSync(join(stateDir, "run.json"), JSON.stringify({ mode: "plan", startedAt: NOW, pid: 4000 }));
+    const { runs, latest } = releases(fake);
+    runs.resume();
+    expect(latest()?.lines).toEqual([]);
+    runs.stop();
+  });
+
+  it("says nothing when resuming with no run on record", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { fake } = processes();
+    releases(fake).runs.resume();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ pollMs: 5_000 }, 5_000],
+    [{ pollMs: undefined }, 1_000],
+  ])("follows a running run every %o until it ends", (options, every) => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const { fake } = processes();
+    const { runs, published, latest } = releases(fake, () => NOW, options as Partial<ReleaseRunsOptions>);
+    runs.start("plan");
+    runs.poll();
+    expect(vi.getTimerCount()).toBe(1);
+    const before = published.length;
+    vi.advanceTimersByTime(every - 1);
+    expect(published).toHaveLength(before);
+    vi.advanceTimersByTime(1);
+    expect(published).toHaveLength(before + 1);
+    exit(0);
+    vi.advanceTimersByTime(every);
+    expect(latest()?.done).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+    // A later run is followed again.
+    runs.start("plan");
+    expect(vi.getTimerCount()).toBe(1);
+    runs.stop();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("does not keep the process alive while following a run", () => {
+    const every = vi.spyOn(globalThis, "setInterval");
+    const { fake } = processes();
+    const { runs } = releases(fake);
+    runs.start("plan");
+    const timer = every.mock.results[0]?.value as NodeJS.Timeout;
+    expect(timer.hasRef()).toBe(false);
+    runs.stop();
+  });
+});
+
+describe("a real detached run", () => {
+  it("writes the script's output to the log and its exit code beside it", async () => {
+    // Stands in for the vault CLI: drops its own arguments up to `--` and runs the rest.
+    const vault = join(stateDir, "vault");
+    writeFileSync(vault, '#!/bin/sh\nwhile [ "$1" != "--" ]; do shift; done; shift; exec "$@"\n');
+    const script = join(stateDir, "ship");
+    writeFileSync(script, '#!/bin/sh\necho "$GREETING $1"\nexit 3\n');
+    chmodSync(vault, 0o755);
+    chmodSync(script, 0o755);
+    const close = vi.spyOn(nodeRunFiles, "closeAppend");
+    const { runs, latest } = releases(detachedProcessesOver(nodeRunFiles), () => NOW, {
+      script,
+      cwd: stateDir,
+      env: { GREETING: "shipping" },
+      secrets: { bin: vault, namespace: "app", names: [] },
+    });
+    expect(runs.start("plan").status).toBe(202);
+    await vi.waitFor(() => {
+      runs.poll();
+      expect(latest()).toMatchObject({ done: true, exit: 3, lines: ["shipping --dry-run"] });
+    });
+    expect(close).toHaveBeenCalledTimes(1);
   });
 });

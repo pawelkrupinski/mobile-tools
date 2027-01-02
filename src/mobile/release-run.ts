@@ -87,7 +87,7 @@ interface Started {
 export class ReleaseRuns {
   private started: Started | null = null;
   private current: ReleaseRun | undefined;
-  private timer: ReturnType<typeof setInterval> | null = null;
+  private timer: ReturnType<typeof setInterval> | undefined;
 
   constructor(private readonly options: ReleaseRunsOptions) {}
 
@@ -181,12 +181,12 @@ export class ReleaseRuns {
     this.current = run;
     this.options.publish(run);
     if (done) this.stop();
-    else this.timer ??= unref(setInterval(() => this.poll(), this.options.pollMs ?? POLL_MS));
+    else this.timer ??= setInterval(() => this.poll(), this.options.pollMs ?? POLL_MS).unref();
   }
 
   stop(): void {
-    if (this.timer) clearInterval(this.timer);
-    this.timer = null;
+    clearInterval(this.timer);
+    this.timer = undefined;
   }
 }
 
@@ -212,14 +212,8 @@ function releaseNotes(notes: Readonly<Record<string, unknown>>, languages: reado
 
 /** The exit code `RECORD_EXIT` wrote; null before it wrote one, or for text that is no number. */
 function recordedExit(text: string | null): number | null {
-  if (text === null) return null;
-  const code = Number.parseInt(text.trim(), 10);
+  const code = Number.parseInt(String(text), 10); // "null", like any other non-number, is NaN
   return Number.isNaN(code) ? null : code;
-}
-
-function unref<T extends { unref?: () => unknown }>(timer: T): T {
-  timer.unref?.();
-  return timer;
 }
 
 const refuse = (status: number, error: string): ReleaseReply => ({ status, payload: { error } });
