@@ -19,6 +19,8 @@ work = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 dev = os.path.join(work, "dev")
 verb = sys.argv[2]
 named = [f for f in sorted(os.listdir(dev)) if f.split("=")[0] == sys.argv[3]]
+if verb == "bootstatus":
+    sys.exit(0)
 if verb == "list":
     print("a note of simctl's", file=sys.stderr)
     print(json.dumps({"devices": {"iOS 27": [
@@ -27,6 +29,12 @@ if verb == "list":
 else:
     with open(os.path.join(dev, named[0]), "w") as out:
         out.write({"boot": "Booted", "shutdown": "Shutdown"}[verb])
+    if verb == "boot":  # a boot has a launchd_sim of its own, with a new pid
+        table = os.path.join(work, "ps.txt")
+        with open(table) as rows:
+            kept = [row for row in rows if "launchd_sim" not in row or sys.argv[3] not in row]
+        with open(table, "w") as rows:
+            rows.writelines([*kept, f"{os.getpid()} 00:01 /x/Devices/{sys.argv[3]}/launchd_sim\\n"])
 """
 PS = """#!/bin/sh
 case "$*" in *ppid*) exec /bin/ps "$@" ;; esac
@@ -129,12 +137,30 @@ class SimulatorsProcessTest(unittest.TestCase):
         rows = [f"{number} {age} /x/Devices/{udid}/launchd_sim" for number, (udid, age) in enumerate(up.items(), 1)]
         (self.work / "ps.txt").write_text("\n".join([*rows, "9 09:00:00 xcodebuild test -destination id=BUSY", ""]))
         (self.work / "ledger").mkdir()
-        (self.work / "ledger/CLAIMED").touch()
+        (self.work / "ledger/CLAIMED").write_text("5\n")
         self.ran("sweep", "--dry-run")
         self.assertEqual({"Booted"}, {self.state(udid) for udid in up})
         self.ran("sweep")
         self.assertEqual({"OLDRED", "CLAIMED"}, {udid for udid in up if self.state(udid) == "Shutdown"})
         self.assertFalse((self.work / "ledger/CLAIMED").exists())
+
+    def up_for_hours(self) -> None:
+        table = self.work / "ps.txt"
+        table.write_text(table.read_text().replace(" 00:01 ", " 05:00:00 "))
+
+    def test_what_an_agent_boots_is_swept_and_the_owners_later_boot_of_it_is_not(self) -> None:
+        self.assertEqual(0, self.ran("boot", "iPhone 16e"))
+        self.up_for_hours()
+        self.ran("sweep")
+        self.assertEqual("Shutdown", self.state("NEW"))
+
+        self.ran("boot", "NEW")
+        for verb in ("shutdown", "boot"):  # the owner's, by hand: the ledger still has the agent's claim
+            subprocess.run([self.work / "bin/xcrun", "simctl", verb, "NEW"], check=True)
+        self.up_for_hours()
+        self.ran("sweep")
+        self.assertTrue((self.work / "ledger/NEW").exists())
+        self.assertEqual("Booted", self.state("NEW"))
 
 
 if __name__ == "__main__":

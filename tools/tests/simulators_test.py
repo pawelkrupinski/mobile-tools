@@ -4,7 +4,7 @@ import contextlib
 import io
 import json
 import unittest
-from typing import List
+from typing import Dict, List, Tuple
 
 from fakes import FakeFiles, FakeRunner, context
 from mobile_tools import simulators
@@ -39,7 +39,7 @@ class SimulatorsTest(unittest.TestCase):
     def test_a_simulator_claimed_by_a_grandchild_is_the_runs_own(self) -> None:
         tree = "1 0\n2 1\n3 2\n4 9\n"
         claims = "3 00:05 xcodebuild -destination id=MINE\n4 00:05 xcodebuild -destination id=OTHERS\n"
-        self.assertEqual(["MINE"], simulators.unclaimed_by_others(["MINE", "OTHERS"], tree, claims, 1))
+        self.assertEqual(["MINE"], simulators.unclaimed_by_others(["MINE", "OTHERS"], tree, claims.splitlines(), 1))
 
     def test_shuts_down_only_what_the_run_booted_and_reuses_a_booted_device(self) -> None:
         runner = Booting()
@@ -84,6 +84,49 @@ class SimulatorsTest(unittest.TestCase):
                 simulators.run(context(runner=runner), arguments)
             self.assertEqual(said, out.getvalue().splitlines())
             self.assertEqual(shut, sum("simctl shutdown" in words for words in runner.said()))
+
+    def boot(self, wanted: str, answers: Dict[str, Finished]) -> Tuple[int, str, str, FakeRunner, FakeFiles]:
+        devices = [{"udid": udid, "name": name, "state": state} for udid, name, state in (
+            ("U1", "iPhone 17", "Booted"), ("U2", "iPhone 16e", "Shutdown"), ("U3", "Twin", "Shutdown"), ("U4", "Twin", "Shutdown"))]
+        runner = FakeRunner({"simctl list": Finished(0, json.dumps({"devices": {"ios": devices}})), **answers})
+        files, out, errors = FakeFiles(), io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(errors):
+            code = simulators.run(context('[simulators]\nledger = "/ledger"\n', files, runner), ["boot", wanted])
+        return code, out.getvalue(), errors.getvalue(), runner, files
+
+    def test_a_booted_simulator_is_claimed_by_its_boot_and_waited_for(self) -> None:
+        code, out, _, runner, files = self.boot("iPhone 16e", {"ps -axo pid=,etime=": Finished(0, "77 00:01 launchd_sim /U2/\n")})
+        self.assertEqual((0, "U2\n", {"/ledger/U2": b"77\n"}), (code, out, files.contents))
+        self.assertEqual(["xcrun simctl boot U2", "xcrun simctl bootstatus U2"], [said for said in runner.said() if "simctl boot" in said])
+
+    def test_a_shell_that_only_mentions_the_simulator_is_not_its_boot(self) -> None:
+        shell = "50 09:00:00 /bin/zsh -c ps | grep launchd_sim | grep U2"
+        self.assertEqual("77", simulators.boot_of("U2", [shell, "77 00:01 launchd_sim /Devices/U2/x"]))
+        self.assertIsNone(simulators.boot_of("U2", [shell]))
+        self.assertIsNone(simulators.idle_for("U2", [shell]))
+
+    def test_one_already_up_is_named_and_left_unclaimed(self) -> None:
+        code, out, _, runner, files = self.boot("U1", {})
+        self.assertEqual((0, "U1\n", {}, 1), (code, out, files.contents, len(runner.said())))
+
+    def test_a_boot_that_cannot_be_said_to_be_the_agents_fails_and_claims_nothing(self) -> None:
+        for wanted, answers, why in (
+                ("Nothing", {}, "0 Simulators are called Nothing: see xcrun simctl list devices"),
+                ("Twin", {}, "2 Simulators are called Twin: U3 U4"),
+                ("U2", {"simctl boot U2": Finished(149, "current state: Booted\n")}, "U2 did not boot: current state: Booted"),
+                ("U2", {}, "U2 is booted but could not be claimed: no launchd_sim of its is running")):
+            with self.subTest(why):
+                code, out, errors, _, files = self.boot(wanted, answers)
+                self.assertEqual((2, "", f"simulators: {why}\n", {}), (code, out, errors, files.contents))
+
+    def test_one_that_does_not_finish_its_boot_stays_claimed(self) -> None:
+        code, out, errors, _, files = self.boot("U2", {
+            "ps -axo pid=,etime=": Finished(0, "77 00:01 launchd_sim /U2/\n"), "bootstatus": Finished(1, "timed out\n")})
+        self.assertEqual((2, "", "simulators: U2 did not finish its boot: timed out\n"), (code, out, errors))
+        self.assertEqual({"/ledger/U2": b"77\n"}, files.contents)
+
+    def test_boot_takes_one_simulator(self) -> None:
+        self.assertEqual([simulators.Action.USAGE] * 2, [simulators.asked(words)[0] for words in (["boot"], ["boot", "a", "b"])])
 
     def test_a_mistyped_option_shuts_nothing_down(self) -> None:
         runner = FakeRunner()

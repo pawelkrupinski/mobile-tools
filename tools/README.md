@@ -24,6 +24,16 @@ processes and files behind `mobile_tools/system.py` (live: `mobile_tools/live.py
 Not extracted: the store-image picker and its schedule (`scripts/store_images.py`, `lib/mobile/store_images`,
 `store_sets.py`, `store_graphics.py`): tied to Kinowo's cities and screen walk.
 
+## iOS Simulators
+
+    mobile-tools simulators boot <udid|name>      # prints the udid once it is up
+    mobile-tools simulators run -- <command...>   # shuts down what came up while the command ran
+    mobile-tools simulators sweep [--idle-hours H] [--dry-run]
+
+An agent or a tool boots a Simulator through `boot` or `run`, never by `xcrun simctl boot`: only these write the ledger
+(`[simulators] ledger`, a file per udid holding the pid of that boot's `launchd_sim`), and only a claimed boot is ever
+shut down for being idle. The owner's own is never claimed, not even on a device an agent booted before.
+
 ## The Android emulator
 
     mobile-tools emulator prepare
