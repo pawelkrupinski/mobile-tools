@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareVersions, decideVersion, nextPatch } from "../../src/mobile-release/version.js";
+import { compareVersions, decideVersion, isVersion, nextPatch } from "../../src/mobile-release/version.js";
 
 describe("version order", () => {
   it("compares numerically, missing components as 0", () => {
@@ -14,7 +14,38 @@ describe("version order", () => {
   });
 });
 
+describe("what counts as a version", () => {
+  it.each(["2", "2.1", "2.0.10", "10.0.1"])("accepts %s", (value) => expect(isVersion(value)).toBe(true));
+  it.each(["2.0.9 (hotfix)", "build 2.0.9", "2.0.9.1", "Initial", ""])("refuses '%s'", (value) => expect(isVersion(value)).toBe(false));
+});
+
 describe("decideVersion", () => {
+  it("keeps a version main raised past the next patch, and says why", () => {
+    expect(decideVersion({ onMain: "2.1.0", released: ["2.0.9"] }))
+      .toEqual({ version: "2.1.0", bump: false, reason: "main's 2.1.0 is newer than anything either store released" });
+  });
+
+  it("ships main's version when neither store has released anything, requested or not", () => {
+    expect(decideVersion({ onMain: "2.0.0", released: [] })).toMatchObject({ version: "2.0.0", bump: false });
+    expect(decideVersion({ onMain: "2.0.0", released: [] }, "2.0.1")).toEqual({ version: "2.0.1", bump: true, reason: "requested" });
+  });
+
+  it.each([
+    ["behind a release", "2.0.8", "2.0.9", "2.0.10"],
+    ["a released number written shorter", "2.0", "2.0.0", "2.0.1"],
+  ])("moves past main's version when it is %s", (_, onMain, released, next) => {
+    expect(decideVersion({ onMain, released: [released] })).toMatchObject({ version: next, bump: true });
+  });
+
+  it("is not steered by a store release name that is no version", () => {
+    expect(decideVersion({ onMain: "2.0.9", released: ["2.0.9", "3.0-rc1"] })).toMatchObject({ version: "2.0.10" });
+  });
+
+  it("accepts main's own version when requested, and refuses the released number written differently", () => {
+    expect(decideVersion({ onMain: "2.0.10", released: ["2.0.9"] }, "2.0.10")).toMatchObject({ version: "2.0.10", bump: false });
+    expect(() => decideVersion({ onMain: "2.0", released: ["2.0.0"] }, "2.0")).toThrow(/not newer than the released 2\.0\.0/);
+  });
+
   it("ships main's version when it is newer than everything either store released", () => {
     expect(decideVersion({ onMain: "2.0.10", released: ["2.0.9", "2.0.9"] })).toMatchObject({ version: "2.0.10", bump: false });
   });

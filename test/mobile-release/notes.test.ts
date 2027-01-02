@@ -1,5 +1,8 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { notesFiles, notesFrom as from } from "../../src/mobile-release/notes.js";
+import { notesFiles, notesFrom as from, readNotesDir } from "../../src/mobile-release/notes.js";
 import { notesFrom } from "../kinowo.js";
 
 describe("notesFrom", () => {
@@ -20,5 +23,15 @@ describe("notesFiles", () => {
 
   it("refuses an empty file, naming it", () => {
     expect(() => notesFiles("/notes", new Map([["de.txt", " \n"]]))).toThrow("/notes/de.txt is empty");
+  });
+});
+
+describe("readNotesDir", () => {
+  it("reads the .txt files of a notes directory, by locale", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "notes-"));
+    writeFileSync(join(dir, "pl.txt"), "Nowe kina.\n");
+    writeFileSync(join(dir, "draft.md"), "not a note");
+    expect([...(await readNotesDir(dir))]).toEqual([["pl", "Nowe kina."]]);
+    rmSync(dir, { recursive: true, force: true });
   });
 });

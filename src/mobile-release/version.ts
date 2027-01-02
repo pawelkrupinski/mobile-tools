@@ -28,8 +28,8 @@ function parts(version: string): number[] {
 /** Numeric order, missing components as 0: "2.0" == "2.0.0" < "2.0.10". */
 export function compareVersions(a: string, b: string): number {
   const [x, y] = [parts(a), parts(b)];
-  for (let index = 0; index < 3; index++) {
-    const difference = (x[index] ?? 0) - (y[index] ?? 0);
+  for (const [index, part] of x.entries()) {
+    const difference = part - (y[index] ?? 0);
     if (difference) return difference;
   }
   return 0;

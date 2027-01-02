@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { liveDeps } from "../../src/mobile-release/live-deps.js";
 import { mobileShip, usage } from "../../src/mobile-release/main.js";
@@ -55,6 +58,22 @@ describe("scripts/mobile-ship.sh", () => {
   it("passes every option on", async () => {
     await mobileShip(KINOWO, ["--dry-run", "--force", "--version", "3.1.0", "--only", "ios"]);
     expect(asked()).toMatchObject({ dryRun: true, force: true, requested: "3.1.0", only: "ios", overwriteNotes: false });
+  });
+
+  it("ships the notes of --notes-dir over what the stores hold", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "notes-"));
+    writeFileSync(join(dir, "pl.txt"), "Nowe kina.\n");
+    await mobileShip(KINOWO, ["--notes-dir", dir]);
+    rmSync(dir, { recursive: true, force: true });
+    expect(asked().overwriteNotes).toBe(true);
+    expect(asked().notes("pl-PL")).toBe("Nowe kina.");
+  });
+
+  it("names the script, every option and the product's note files in its usage", () => {
+    const text = usage(["pl", "en"], "mobile/");
+    for (const said of ["mobile/scripts/mobile-ship.sh", "--dry-run", "--version X.Y.Z", "--force", "--only ios|android", "--notes-dir DIR", "pl.txt, en.txt"]) {
+      expect(text).toContain(said);
+    }
   });
 
   it("refuses an unknown option", async () => {
