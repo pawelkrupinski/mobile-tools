@@ -40,19 +40,21 @@ export type Plan =
 export const tagName = (platform: Platform, version: string) => `mobile-${platform}-${version}`;
 
 /** The version each store currently answers with: what it is serving or reviewing. */
-export function storeVersion(input: Pick<PlanInput, "ios" | "android">, platform: Platform): string | null {
-  if (platform === "ios") {
-    const { pending } = input.ios;
-    if (pending && IN_REVIEW.has(pending.state)) return pending.versionString;
-    return input.ios.released[0] ?? null;
-  }
-  return [...input.android.released].sort(compareVersions).at(-1) ?? null;
+export function storeVersion(input: Stores, platform: Platform): string | null {
+  return STORE_VERSION[platform](input);
 }
+
+type Stores = Pick<PlanInput, "ios" | "android">;
+
+const STORE_VERSION: Record<Platform, (input: Stores) => string | null> = {
+  ios: ({ ios: { pending, released } }) => (pending && IN_REVIEW.has(pending.state) ? pending.versionString : released[0] ?? null),
+  android: ({ android }) => [...android.released].sort(compareVersions).at(-1) ?? null,
+};
 
 /** Whether `platform`'s store already carries a build of main's current app code. */
 function current(input: PlanInput, platform: Platform): string | null {
   const version = storeVersion(input, platform);
-  const sha = version === null ? undefined : input.tags.get(tagName(platform, version));
+  const sha = input.tags.get(tagName(platform, String(version))); // no tag is ever named for a "null" version
   return sha !== undefined && input.appUnchangedSince(sha) ? version : null;
 }
 

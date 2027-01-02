@@ -4,11 +4,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { processAlive, type CommandOptions, type CommandResult, type Executor } from "../../src/host/exec.js";
 import { nodeFiles } from "../../src/host/files.js";
-import { buildChoices, buildFailureMessage, lockState } from "../../src/mobile-release/release.js";
+import { buildChoices, buildFailureMessage, describeInspection, lockState, lockVersion, type Inspection } from "../../src/mobile-release/release.js";
 import { fetchFailed } from "../mobile/errors.js";
 import { TempRepo } from "../mobile/repo.js";
-import { FakeAsc, FakePlay, fakeVault, fixture, fixtureJson, noSleep, signingFilesIn } from "./fakes.js";
-import { notesFrom, release, type ReleaseDeps } from "../kinowo.js";
+import { ascVersions, FakeAsc, FakePlay, fakeVault, fixture, fixtureJson, noSleep, signingFilesIn } from "./fakes.js";
+import { KINOWO, notesFrom, release, type ReleaseDeps } from "../kinowo.js";
 
 const APP = "6792566321";
 const MAIN_SHA = "1".repeat(40);
@@ -124,12 +124,12 @@ describe("the decisions a release makes before it builds", () => {
 
   it("resumes an upload from this very commit, never after a bump, and builds only the store asked for", () => {
     const tags = new Map([["mobile-ios-2.0.10", "abc"], ["mobile-android-2.0.10", "other"]]);
-    expect(buildChoices({ tags }, "2.0.10", "abc", "unchanged")).toEqual({
+    expect(buildChoices({ tags }, "2.0.10", "abc")).toEqual({
       ios: { included: true, resumable: true },
       android: { included: true, resumable: false },
     });
-    expect(buildChoices({ tags }, "2.0.10", "abc", "bumped").ios.resumable).toBe(false);
-    expect(buildChoices({ tags }, "2.0.10", "abc", "unchanged", "android")).toEqual({
+    expect(buildChoices({ tags }, "2.0.10", null).ios.resumable).toBe(false);
+    expect(buildChoices({ tags }, "2.0.10", "abc", "android")).toEqual({
       ios: { included: false, resumable: true },
       android: { included: true, resumable: false },
     });
@@ -386,5 +386,178 @@ describe("release", () => {
     await release(d, options);
     expect(d.lines.at(-1)).toBe(`released 2.0.10 to both stores from ${BUMP_SHA.slice(0, 9)}`);
     expect(existsSync(join(dir, "kinowo-mobile-release-2.0.10.lock"))).toBe(false);
+  });
+});
+
+describe("the plan as printed", () => {
+  const iosState = (pending: [string, string] | null, released: string[]) => ({
+    records: [],
+    released,
+    pending: pending ? { id: "v", versionString: pending[0], state: pending[1], createdDate: "" } : null,
+  });
+  const android = (released: string[], unreleased: string[]) => ({ tracks: [], released, unreleased, versionCodes: [] });
+  const inspection = (over: Partial<Inspection>): Inspection => ({
+    mainSha: "abcdef0123456789", onMain: "2.0.9", ios: iosState(null, ["2.0.9"]), android: android(["2.0.8"], []), tags: new Map(),
+    plan: { kind: "ship", decision: { version: "2.0.10", bump: true, reason: "newer" } }, ...over,
+  });
+
+  it("says where main and both stores are, what is pending, and what will be done", () => {
+    const state = inspection({ ios: iosState(["2.0.10", "REJECTED"], ["2.0.9"]), android: android(["2.0.8"], ["2.0.10", "2.0.11"]) });
+    expect(describeInspection(state, undefined, "mobile/")).toEqual([
+      "main        abcdef012  mobile/mobile-version.txt 2.0.9",
+      "App Store   2.0.9  (pending: 2.0.10 REJECTED)",
+      "Play        2.0.8  (testing tracks: 2.0.10, 2.0.11)",
+      "→ 2.0.10: newer (main will be bumped to 2.0.10)",
+      "  iOS      archive + upload → reuse REJECTED record 2.0.10 → submit for review",
+      "  Android  build + upload to internal → promote to production",
+    ]);
+  });
+
+  it("says none for a store with no release, and nothing more for an unchanged app", () => {
+    const state = inspection({ ios: iosState(null, []), android: android([], []), plan: { kind: "nothing", reason: "unchanged" } });
+    expect(describeInspection(state, undefined, "")).toEqual([
+      "main        abcdef012  mobile-version.txt 2.0.9",
+      "App Store   none",
+      "Play        none",
+      "→ nothing to release: unchanged",
+    ]);
+  });
+
+  it("names the store a one-store release leaves alone, and does not mention a bump main already has", () => {
+    const state = inspection({ plan: { kind: "ship", decision: { version: "2.0.10", bump: false, reason: "main" } } });
+    expect(describeInspection(state, "ios", "").slice(3)).toEqual([
+      "→ 2.0.10: main",
+      "  iOS      archive + upload → create App Store version 2.0.10 → submit for review",
+      "  Android  left as it is (--only ios)",
+    ]);
+  });
+
+  it("leaves the App Store alone for an Android-only release", () => {
+    expect(describeInspection(inspection({}), "android", "").slice(4)).toEqual([
+      "  iOS      left as it is (--only android)",
+      "  Android  build + upload to internal → promote to production",
+    ]);
+  });
+
+  it("says why the App Store half cannot go", () => {
+    const state = inspection({ ios: iosState(["2.0.10", "PENDING_DEVELOPER_RELEASE"], ["2.0.9"]) });
+    expect(describeInspection(state, undefined, "")[4]).toBe("  iOS      archive + upload → BLOCKED: iOS 2.0.10 is PENDING_DEVELOPER_RELEASE -- approved but not live; release or reject it in App Store Connect first → submit for review");
+  });
+});
+
+describe("what a release does with main, the stores and the worktree", () => {
+  const VERSIONS = `GET /v1/apps/${APP}/appStoreVersions?filter[platform]=IOS&limit=50`;
+  const gitLines = (ran: Ran[]) => ran.map((r) => r.argv.join(" ")).filter((line) => line.startsWith("git"));
+  /** `base` with `answer` overriding the commands it knows. */
+  const answering = (base: ReleaseDeps, answer: (line: string) => CommandResult | undefined): Executor => async (argv, runOptions) =>
+    answer(argv.join(" ")) ?? base.run(argv, runOptions);
+
+  it("reads main afresh, then asks whether each tagged commit differs from it in the apps' paths", async () => {
+    const ran: Ran[] = [];
+    await release(deps([], ran), { ...options, dryRun: true });
+    expect(gitLines(ran)).toEqual([
+      "git fetch --quiet origin main",
+      "git rev-parse origin/main",
+      `git show ${MAIN_SHA}:mobile-version.txt`,
+      "git ls-remote --tags origin refs/tags/mobile-*",
+      "git fetch --quiet --force origin refs/tags/mobile-*:refs/tags/mobile-*",
+      `git diff --quiet ${TAG_SHA} ${MAIN_SHA} -- ios android mobile-version.txt`,
+    ]);
+  });
+
+  it("does nothing when both stores already carry main's app code", async () => {
+    const ran: Ran[] = [];
+    const base = deps([], ran);
+    await release({ ...base, run: answering(base, (line) => (line.startsWith("git diff --quiet") ? ok() : undefined)) }, options);
+    expect(base.lines.at(-1)).toBe("→ nothing to release: both stores already carry main's app code (iOS 2.0.9, Android 2.0.9)");
+    expect(ran.filter((r) => /worktree|push|gradlew/.test(r.argv.join(" ")))).toEqual([]);
+  });
+
+  it("stops before building over an approved App Store version, unless only Google Play is released", async () => {
+    const approved = ascVersions(["v9", "2.0.10", "PENDING_DEVELOPER_RELEASE", "2027-01-01"], ["v8", "2.0.9", "READY_FOR_SALE", "2026-12-01"]);
+    const ran: Ran[] = [];
+    const base = deps([], ran);
+    const blocked = { ...base, asc: new FakeAsc({ ...base.asc.routes, [VERSIONS]: approved }) };
+    await expect(release(blocked, options)).rejects.toThrow("approved but not live");
+    expect(ran.some((r) => r.argv.includes("worktree"))).toBe(false);
+    const other = deps([], []);
+    await release({ ...other, asc: new FakeAsc({ ...other.asc.routes, [VERSIONS]: approved }) }, { ...options, only: "android" });
+    expect(other.lines.at(-1)).toMatch(/^released .* to Google Play from /);
+  });
+
+  it("removes a worktree left by an earlier run before adding its own", async () => {
+    const ran: Ran[] = [];
+    const worktree = join(dir, `${KINOWO.slug}-mobile-release-2.0.10`);
+    mkdirSync(worktree);
+    await release(deps([], ran), options);
+    expect(gitLines(ran).filter((line) => line.startsWith("git worktree"))).toEqual([
+      `git worktree remove --force ${worktree}`,
+      `git worktree add --quiet --detach ${worktree} ${MAIN_SHA}`,
+      `git worktree remove --force ${worktree}`,
+    ]);
+  });
+
+  it("adds its worktree straight away when none is left", async () => {
+    const ran: Ran[] = [];
+    await release(deps([], ran), options);
+    expect(gitLines(ran).filter((line) => line.startsWith("git worktree remove"))).toHaveLength(1);
+  });
+
+  it("bumps nothing when main is already at the version: it builds main's commit", async () => {
+    const ran: Ran[] = [];
+    const base = deps([], ran);
+    await release({ ...base, run: answering(base, (line) => (line === `git show ${MAIN_SHA}:mobile-version.txt` ? ok("2.0.10\n") : undefined)) }, options);
+    expect(ran.some((r) => r.argv[0]?.endsWith("/mobile-release.sh") || r.argv[1] === "push")).toBe(false);
+    expect(base.lines.at(-1)).toBe(`released 2.0.10 to both stores from ${MAIN_SHA.slice(0, 9)}`);
+  });
+
+  it("reuses the upload already built from main's own commit when main needs no bump", async () => {
+    const ran: Ran[] = [];
+    const base = deps([], ran);
+    const tags = ok(`${MAIN_SHA}\trefs/tags/mobile-ios-2.0.10\n`);
+    const asc = new FakeAsc({
+      ...base.asc.routes,
+      [`GET /v1/builds?filter[app]=${APP}&filter[preReleaseVersion.version]=2.0.10&sort=-uploadedDate&limit=10`]: { data: [{ id: BUILD, attributes: {} }] },
+    });
+    const run = answering(base, (line) => {
+      if (line === `git show ${MAIN_SHA}:mobile-version.txt`) return ok("2.0.10\n");
+      return line.startsWith("git ls-remote --tags") ? tags : undefined;
+    });
+    await release({ ...base, asc, run }, { ...options, only: "ios" });
+    expect(ran.some((r) => r.argv[0]?.endsWith("ios-release.sh"))).toBe(false);
+    expect(base.lines).toContain(`[ios] resuming with already-uploaded build ${BUILD}`);
+  });
+
+  it("--only ios builds and submits for the App Store and leaves Google Play alone", async () => {
+    const ran: Ran[] = [];
+    const base = deps([], ran);
+    await release(base, { ...options, only: "ios" });
+    expect(ran.some((r) => r.argv[0] === "./gradlew")).toBe(false);
+    expect(base.play.writes().map((call) => call.method)).toEqual(["POST", "DELETE"]); // the read-only edit
+    expect(base.lines.at(-1)).toBe(`released 2.0.10 to the App Store from ${BUMP_SHA.slice(0, 9)}`);
+  });
+
+  it("names the store's half in front of each line of its submission and promotion", async () => {
+    const base = deps([], []);
+    await release(base, options);
+    expect(base.lines).toContain(`[ios] build ${BUILD} VALID`);
+    expect(base.lines).toContain(`[android] committed production 2.0.10 / ${NOW}`);
+  });
+
+  it("names only the build that failed", async () => {
+    const base = deps([], [], 1);
+    const logs = join(dir, `${KINOWO.slug}-mobile-release-2.0.10-logs`);
+    await expect(release(base, options)).rejects.toThrow(
+      new RegExp(`logs in ${logs}\\):\\n  \\[android\\] \\./gradlew exited 1 -- full log: ${join(logs, "android.log")}$`),
+    );
+  });
+
+  it("gives up on a lock it can neither take nor find, after two tries", async () => {
+    let tries = 0;
+    const gone = { ...nodeFiles, createExclusive: async () => (++tries, false), readText: () => nodeFiles.readText(join(dir, "gone")) };
+    const lock = join(dir, `${KINOWO.slug}-mobile-release-2.0.10.lock`);
+    const held = { project: KINOWO, workDir: dir, files: gone, processes: { pid: 1, alive: () => false } };
+    await expect(lockVersion(held, "2.0.10")).rejects.toThrow(`could not take the release lock ${lock}`);
+    expect(tries).toBe(2);
   });
 });

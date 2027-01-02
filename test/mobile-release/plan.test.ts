@@ -36,6 +36,23 @@ describe("planRelease", () => {
     expect(planRelease(input({ ...iosBehind, only: "ios" }))).toMatchObject({ kind: "ship" });
   });
 
+  it("says which store it judged when there is nothing to do", () => {
+    expect(planRelease(input({ only: "ios" }))).toEqual({ kind: "nothing", reason: "its store already carries main's app code (iOS 2.0.9)" });
+  });
+
+  it("asks nothing about a version nobody tagged", () => {
+    expect(planRelease(input({ tags: new Map(), appUnchangedSince: () => true }))).toMatchObject({ kind: "ship" });
+  });
+
+  it("judges each store by what it serves or reviews: the version in review, Play's newest release", () => {
+    const reviewing = input({
+      ios: iosStateFrom(ascVersions(["v10", "2.0.10", "IN_REVIEW", "2026-09-25"], ["v9", "2.0.9", "READY_FOR_SALE", "2026-09-20"])),
+      android: androidStateFrom([...production("2.0.10"), ...production("2.0.9")]),
+      tags: new Map([["mobile-ios-2.0.10", RELEASED_SHA], ["mobile-android-2.0.10", RELEASED_SHA]]),
+    });
+    expect(planRelease(reviewing)).toEqual({ kind: "nothing", reason: "both stores already carry main's app code (iOS 2.0.10, Android 2.0.10)" });
+  });
+
   it("ships both under the next version once the app code changed", () => {
     const plan = planRelease(input({ appUnchangedSince: () => false }));
     expect(plan).toMatchObject({ kind: "ship", decision: { version: "2.0.10", bump: true } });

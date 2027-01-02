@@ -25,6 +25,8 @@ import { planRelease, storeVersion, tagName, type Plan, type Platform } from "./
 
 export type { ReleaseDeps };
 
+type ShipDecision = Extract<Plan, { kind: "ship" }>["decision"];
+
 export interface ReleaseOptions {
   readonly dryRun: boolean;
   readonly requested?: string;
@@ -62,7 +64,7 @@ export async function inspect(deps: ReleaseDeps, options: Pick<ReleaseOptions, "
   const tagShas = [...new Set(tags.values())];
   const unchanged = new Map<string, boolean>();
   for (const sha of tagShas) unchanged.set(sha, await git.succeeds(["diff", "--quiet", sha, mainSha, "--", ...appPaths(deps.project)]));
-  const plan = planRelease({ onMain, ios, android, tags, appUnchangedSince: (sha) => unchanged.get(sha) ?? false, ...options });
+  const plan = planRelease({ onMain, ios, android, tags, appUnchangedSince: (sha) => unchanged.get(sha) === true, ...options });
   return { mainSha, onMain, ios, android, tags, plan };
 }
 
@@ -100,7 +102,7 @@ export async function release(given: ReleaseDeps, options: ReleaseOptions): Prom
 
   const lock = await lockVersion(deps, version);
   try {
-    await releaseVersion(deps, options, inspection, version);
+    await releaseVersion(deps, options, inspection, plan.decision);
   } finally {
     // Said, never thrown: a lock left behind is taken over, and a release that went out must not read as failed.
     await deps.files.remove(lock).catch((error: unknown) => log(`could not remove the release lock ${lock}: ${messageOf(error)}`));
@@ -126,7 +128,7 @@ export async function lockVersion(deps: LockDeps, version: string): Promise<stri
     if (await files.createExclusive(lock, String(processes.pid))) return lock;
     const found = await files.readText(lock).catch(goneAsNull);
     if (found === null) continue;
-    const holder = Number(found.trim());
+    const holder = Number(found); // which ignores the space around it
     if (lockState(holder, (pid) => processes.alive(pid)) === "held") throw new Error(`a release of ${version} is already running (pid ${holder}); its lock is ${lock}`);
     await removeStaleLock(deps, lock, found);
   }
@@ -167,8 +169,8 @@ export interface BuildChoice {
   readonly resumable: boolean;
 }
 
-/** Whether this run moved main to the version: a bump made a new commit, which no earlier upload was built from. */
-export type MainBump = "bumped" | "unchanged";
+/** The commit an earlier upload may be reused from; null when this run bumped main, which made a commit nothing was built from. */
+export type ReusableCommit = string | null;
 
 /**
  * A build already uploaded for this version from this very commit is reused, not rebuilt: that is how a run that
@@ -177,13 +179,12 @@ export type MainBump = "bumped" | "unchanged";
 export function buildChoices(
   inspection: Pick<Inspection, "tags">,
   version: string,
-  releaseSha: string,
-  main: MainBump,
+  builtFrom: ReusableCommit,
   only?: Platform,
 ): Record<Platform, BuildChoice> {
   const choice = (platform: Platform): BuildChoice => ({
     included: only === undefined || only === platform,
-    resumable: main === "unchanged" && inspection.tags.get(tagName(platform, version)) === releaseSha,
+    resumable: inspection.tags.get(tagName(platform, version)) === builtFrom,
   });
   return { ios: choice("ios"), android: choice("android") };
 }
@@ -193,10 +194,8 @@ export function buildFailureMessage(failures: readonly string[], worktree: strin
   return `build failed, nothing submitted or promoted (worktree kept at ${worktree}, logs in ${logs}):\n  ${failures.join("\n  ")}`;
 }
 
-async function releaseVersion(deps: ReleaseDeps, options: ReleaseOptions, inspection: Inspection, version: string): Promise<void> {
+async function releaseVersion(deps: ReleaseDeps, options: ReleaseOptions, inspection: Inspection, { version, bump }: ShipDecision): Promise<void> {
   const { log } = deps;
-  const { plan } = inspection;
-  if (plan.kind === "nothing") return;
   const git = new Git(deps);
   const worktree = releasePath(deps, version);
   const logs = `${releasePath(deps, version)}-logs`;
@@ -205,9 +204,9 @@ async function releaseVersion(deps: ReleaseDeps, options: ReleaseOptions, inspec
   await git.run(["worktree", "add", "--quiet", "--detach", worktree, inspection.mainSha]);
 
   let releaseSha = inspection.mainSha;
-  if (plan.decision.bump) releaseSha = await bumpMain(deps, git, worktree, version);
+  if (bump) releaseSha = await bumpMain(deps, git, worktree, version);
 
-  const choices = buildChoices(inspection, version, releaseSha, plan.decision.bump ? "bumped" : "unchanged", options.only);
+  const choices = buildChoices(inspection, version, bump ? null : releaseSha, options.only);
   const [ios, android] = await Promise.allSettled([
     (async () => {
       if (!choices.ios.included) return null;
