@@ -96,7 +96,7 @@ export async function buildMobile(sources: MobileSources): Promise<MobileState> 
   const started = sources.now();
   const repository = (await sources.repository?.()) ?? { readable: true, problems: [] };
   // The tag fetch overlaps the two store round trips; it must land before any tag is resolved.
-  const tags = repository.readable ? fetchMobileTags(sources.run, sources.repoDir) : Promise.resolve(false);
+  const tags = repository.readable ? fetchMobileTags(sources.run, sources.repoDir) : Promise.resolve();
   const asked = await Promise.all(PLATFORMS.map(({ name, subdir, source }) => sources[source]().then((state) => ({ name, subdir, state }))));
   await tags;
   const platforms = await Promise.all(asked.map(({ name, subdir, state }) => platformOf(sources, repository.readable, name, subdir, state)));

@@ -90,14 +90,14 @@ export class MobileLive {
     if (this.stopped) return;
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.rebuild(), nextBuildDelayMs(built));
-    this.timer.unref?.();
+    this.timer.unref();
   }
 
   private maybeRestart(): void {
     if (this.consecutiveNetworkFailures < SELF_RESTART_AFTER || this.restartScheduled) return;
     this.restartScheduled = true;
     console.error(`mobile dashboard: ${this.consecutiveNetworkFailures} consecutive network-level failures on every platform, restarting in ${SELF_RESTART_GRACE_MS / 1000}s for launchd to relaunch`);
-    setTimeout(() => this.restart(), SELF_RESTART_GRACE_MS).unref?.();
+    setTimeout(() => this.restart(), SELF_RESTART_GRACE_MS).unref();
   }
 }
 

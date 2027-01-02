@@ -116,3 +116,44 @@ describe("renderMobile", () => {
     expect(render([upToDate("iOS")], { release: { ...plan, mode: "release", exit: 1 } })).toContain("release started 1m ago: failed (exit 1)");
   });
 });
+
+describe("renderMobile with parts missing", () => {
+  const commit = { sha: "a".repeat(40), short: "aaaaaaa", date: "2026-09-27", subject: "New cities" };
+  const run = { mode: "release" as const, startedAt: NOW, lines: [], done: false, exit: null };
+
+  it("puts a ? where a store named no version or state, and says nothing about a build or release it does not know", () => {
+    const out = render([{ ...upToDate("Web"), liveVersion: null, baseline: null, pending: { version: null, state: null } }]);
+    expect(out).toContain("<h2>Web</h2><div class=sub><b>?</b>: submitted to the store, will be live <span class=hint>(?)</span></div><div class=sub><b>?</b>: live</div>");
+  });
+
+  it("has nothing above the live line when nothing is pending", () => {
+    expect(render([upToDate("iOS", "2.0.7")])).toContain("<h2>iOS</h2><div class=sub><b>2.0.7</b>: live");
+  });
+
+  it("marks commits as in ? when the submitted build's version is unknown", () => {
+    const out = render([{ ...upToDate("iOS"), submitted: { commit: commit.sha, includes: [commit.sha] }, commits: [commit] }]);
+    expect(out).toContain("<td>in ?</td>");
+    expect(out).toContain("1 in ?, 0 not submitted yet");
+  });
+
+  it("says a release is running, or that it ended without an exit code", () => {
+    expect(render([upToDate("iOS")], { release: run })).toContain("release started 1m ago: running…");
+    expect(render([upToDate("iOS")], { release: { ...run, done: true } })).toContain("release started 1m ago: failed (exit abnormal)");
+  });
+
+  it("has only the button and what it will do before the first press", () => {
+    const out = render([], { appRoot: "mobile/" });
+    expect(out).toContain(
+      "<span id=refreshnote class=hint></span></div><div class=release><div class=actionrow><button class='applybtn needs-live' data-action=release-plan>Release to the App Store and Google Play…</button>"
+        + "<span class=hint>runs <code>mobile/scripts/mobile-ship.sh --dry-run</code> first: it reads both stores and says what it would ship, changing nothing</span></div></div>",
+    );
+  });
+
+  it("ends a run with its output when there is nothing to ship", () => {
+    expect(render([], { release: run })).toMatch(/<pre class=out><\/pre><\/details><\/div><\/div>$/);
+  });
+
+  it("dates no build before the first one has landed", () => {
+    expect(renderMobile(emptyMobileState(), NOW).__raw).toContain("OWN last released version</div><button");
+  });
+});
